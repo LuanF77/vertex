@@ -74,7 +74,7 @@ Após modificar a chave, recrie o serviço com `docker compose up -d --force-rec
 
 As imagens usam os nomes `${VERTEX_REGISTRY_IMAGE}/frontend:${VERTEX_VERSION}` e `${VERTEX_REGISTRY_IMAGE}/backend:${VERTEX_VERSION}`. Os valores locais padrão são `vertex` e `0.1.0`. O repositório privado é [LuanF77/vertex](https://github.com/LuanF77/vertex). Para distribuir pelo GitHub Container Registry, usamos `VERTEX_REGISTRY_IMAGE=ghcr.io/luanf77/vertex`, sempre em minúsculas.
 
-O workflow `.github/workflows/publish-images.yaml` constrói as duas imagens para `linux/amd64` e as publica no GHCR ao enviar uma tag como `v0.1.0`, ou ao executar manualmente a ação. Ele usa o `GITHUB_TOKEN` temporário do próprio repositório, com `contents:read` e `packages:write`. Não é necessário cadastrar uma chave do OpenAlex nem um token pessoal no workflow. A visibilidade dos pacotes deve ser conferida após a primeira publicação; pacotes novos são privados por padrão no GHCR.
+O workflow `.github/workflows/publish-images.yaml` constrói as duas imagens para `linux/amd64` e as publica no GHCR ao enviar uma tag como `v0.1.0`, ou ao executar manualmente a ação. A publicação envia apenas o manifesto dessa arquitetura. Ele usa o `GITHUB_TOKEN` temporário do próprio repositório, com `contents:read` e `packages:write`. Um segundo job, em uma máquina limpa e com `packages:read`, baixa as imagens publicadas pelo Compose de instalação, verifica a API e executa o modelo real com dados locais. Não é necessário cadastrar uma chave do OpenAlex nem um token pessoal no workflow. A visibilidade dos pacotes deve ser conferida após a primeira publicação; pacotes novos são privados por padrão no GHCR.
 
 Após criar o repositório remoto e enviar a branch `main`, publique uma versão com:
 
