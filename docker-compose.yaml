@@ -1,0 +1,43 @@
+name: vertex
+
+services:
+  backend:
+    image: ${VERTEX_REGISTRY_IMAGE:-vertex}/backend:${VERTEX_VERSION:-0.1.0}
+    build:
+      context: .
+      dockerfile: app-backend/Dockerfile
+      labels:
+        org.opencontainers.image.source: ${VERTEX_SOURCE_URL:-https://github.com/LuanF77/vertex}
+        org.opencontainers.image.version: ${VERTEX_VERSION:-0.1.0}
+    environment:
+      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+  frontend:
+    image: ${VERTEX_REGISTRY_IMAGE:-vertex}/frontend:${VERTEX_VERSION:-0.1.0}
+    build:
+      context: .
+      dockerfile: app-frontend/Dockerfile
+      labels:
+        org.opencontainers.image.source: ${VERTEX_SOURCE_URL:-https://github.com/LuanF77/vertex}
+        org.opencontainers.image.version: ${VERTEX_VERSION:-0.1.0}
+    ports:
+      - "127.0.0.1:${VERTEX_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

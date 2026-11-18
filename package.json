@@ -1,0 +1,26 @@
+{
+  "name": "vertex",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "app-frontend"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace app-frontend --",
+    "dev:frontend": "npm run dev --workspace app-frontend --",
+    "dev:backend": "uv run --directory app-backend uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload",
+    "start:backend": "uv run --directory app-backend uvicorn app.main:app --host 127.0.0.1 --port 8000",
+    "install:backend": "uv sync --directory app-backend --locked",
+    "typecheck": "npm run typecheck --workspaces",
+    "typecheck:backend": "uv run --directory app-backend pyright --project ../pyrightconfig.json",
+    "test": "npm run test:frontend && npm run test:backend",
+    "test:frontend": "npm run test --workspace app-frontend",
+    "test:backend": "uv run --directory app-backend pytest",
+    "build": "npm run build --workspace app-frontend",
+    "preview": "npm run preview --workspace app-frontend --"
+  },
+  "overrides": {
+    "d3-force-3d": "https://codeload.github.com/filipinascimento/d3-force-3d/tar.gz/89d234c3de7cd055d8f7c71cee916479d2ee5c65"
+  }
+}

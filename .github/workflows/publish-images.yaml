@@ -1,0 +1,61 @@
+name: Publish container images
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Image version (for example, 0.1.0)"
+        required: true
+        default: "0.1.0"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      DOCKER_DEFAULT_PLATFORM: linux/amd64
+      OPENALEX_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set image names and version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            version="$REQUESTED_VERSION"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Use a version in the format 0.1.0."
+            exit 1
+          fi
+          printf 'VERTEX_REGISTRY_IMAGE=ghcr.io/%s\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          printf 'VERTEX_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          printf 'VERTEX_SOURCE_URL=%s/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" >> "$GITHUB_ENV"
+
+      - name: Build both images
+        run: docker compose --env-file .env.example build --pull
+
+      - name: Log in to GitHub Container Registry
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Check container health
+        run: |
+          docker compose --env-file .env.example up -d --no-build --pull never --wait --wait-timeout 60
+          curl --fail http://127.0.0.1:8080/health
+
+      - name: Publish both images
+        run: docker compose --env-file .env.example push
+
+      - name: Stop verification containers
+        if: always()
+        run: docker compose --env-file .env.example down --volumes

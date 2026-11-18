@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1528" height="2376" viewBox="0 0 1528 2376" role="img" aria-labelledby="title desc">
+<title id="title">Vertex — wireframe dos estados inicial e rede gerada</title>
+<desc id="desc">Dois quadros em escala de cinza baseados nas referências, com navegação, pesquisa, estado vazio, exportação e grafo de conceitos.</desc>
+<defs><style>text{font-family:Arial,Helvetica,sans-serif;fill:#262626}.page{fill:white;stroke:#999;stroke-width:1.5}.panel{fill:#fafafa;stroke:#777;stroke-width:1.5}.control{fill:white;stroke:#777;stroke-width:1.5}.active{fill:#e5e5e5;stroke:#555;stroke-width:1.5}.icon{fill:none;stroke:#555;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.edge{fill:none;stroke:#999;stroke-width:1.5}.node{fill:#eee;stroke:#666;stroke-width:1.5}.leaf{fill:white;stroke:#888;stroke-width:1.2}.muted{fill:#666}.label{font-size:16px;text-anchor:middle}.node-label{font-size:17px;font-weight:600;text-anchor:middle}</style>
+<g id="search-icon" class="icon"><circle r="12"/><path d="M9 9 20 20"/></g>
+<g id="network-icon" class="icon"><path d="M0 28 18 0 34 30Z"/><circle cy="28" r="5" fill="white"/><circle cx="18" r="5" fill="white"/><circle cx="34" cy="30" r="5" fill="white"/></g>
+<g id="header"><path d="M0 90H1448" stroke="#aaa"/>
+<g class="icon" transform="translate(85 44)"><path d="M-23 12 0 0 15-19 M0 0 24 15 M-23 12-14-18 0 0 M15-19 24 15"/><g fill="white"><circle cx="-23" cy="12" r="5"/><circle cx="-14" cy="-18" r="5"/><circle r="6"/><circle cx="15" cy="-19" r="5"/><circle cx="24" cy="15" r="5"/></g></g><text x="137" y="55" font-size="32" font-weight="700">Vertex</text><path d="M365 26V62 M1259 26V62" stroke="#aaa"/>
+<rect x="436" y="21" width="134" height="46" rx="15" class="active"/><path d="m459 43 12-11 12 11v12h-8V44h-8v11h-8Z" class="icon"/><text x="497" y="50" font-size="20">Home</text>
+<g class="icon" transform="translate(630 33)"><path d="m0 7 12-7 12 7-12 7Z M0 13l12 7 12-7 M0 19l12 7 12-7"/></g><text x="668" y="50" font-size="20">Redes Geradas</text>
+<g class="icon" transform="translate(880 44)"><circle r="12"/><path d="m6-6-3 9-9 3 3-9Z"/></g><text x="908" y="50" font-size="20">Explorar</text><circle cx="1066" cy="44" r="12" class="icon"/><text x="1066" y="51" text-anchor="middle" font-size="20">?</text><text x="1094" y="50" font-size="20">Ajuda</text>
+<g class="icon" transform="translate(1344 44)"><circle r="23"/><circle cy="-6" r="6"/><path d="M-11 12v-3q11-11 22 0v3"/></g><path d="m1385 41 6 6 6-6" class="icon"/></g>
+<g id="generate"><rect width="250" height="73" rx="23" class="active"/><use href="#network-icon" transform="translate(43 26) scale(.75)"/><text x="91" y="45" font-size="24" font-weight="700">Gerar rede</text></g></defs>
+<rect width="1528" height="2376" fill="#f0f0f0"/><text x="40" y="40" font-size="22" font-weight="700">01 · Home / estado inicial</text>
+<g id="estado-inicial" transform="translate(40 64)"><rect width="1448" height="1086" class="page"/><use href="#header"/>
+<g id="pesquisa-inicial"><rect x="186" y="219" width="813" height="73" rx="27" class="control"/><use href="#search-icon" transform="translate(236 254)"/><text x="281" y="265" font-size="25" class="muted">Digite sua pesquisa...</text><use href="#generate" x="1012" y="219"/></g>
+<g id="painel-vazio"><rect x="66" y="349" width="1316" height="573" rx="32" class="panel"/>
+<g id="ilustracao-rede" transform="translate(720 554)"><path d="M0 0-72-26-110-14 M-72-26 5-85 M0 0 91-51 95 44Z M0 0-86 42" class="edge"/><g fill="#bbb" stroke="#888"><circle r="11"/><circle cx="-72" cy="-26" r="4"/><circle cx="-110" cy="-14" r="5"/><circle cx="5" cy="-85" r="6"/><circle cx="91" cy="-51" r="6"/><circle cx="95" cy="44" r="5"/><circle cx="-86" cy="42" r="5"/></g></g>
+<text x="724" y="674" text-anchor="middle" font-size="34" font-weight="700">A rede gerada aparecerá aqui</text><text x="724" y="722" text-anchor="middle" font-size="22" class="muted"><tspan x="724">Digite um tema de pesquisa e clique em “Gerar rede”</tspan><tspan x="724" dy="29">para visualizar sua rede de conceitos.</tspan></text><path d="M579 794H694 M754 794H869" stroke="#aaa"/><path d="m724 783 3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="#aaa"/></g></g>
+<text x="40" y="1204" font-size="22" font-weight="700">02 · Home / rede gerada</text>
+<g id="rede-gerada" transform="translate(40 1228)"><rect width="1448" height="1086" class="page"/><use href="#header"/>
+<g id="pesquisa-preenchida"><rect x="187" y="173" width="810" height="69" rx="27" class="control"/><use href="#search-icon" transform="translate(236 206)"/><text x="281" y="215" font-size="25">Inteligência Artificial</text><use href="#generate" transform="translate(1012 173) scale(1 .945)"/></g>
+<g id="painel-rede"><rect x="52" y="276" width="1344" height="717" rx="32" class="panel"/><use href="#network-icon" transform="translate(110 310)"/><path d="M168 299V346" stroke="#888" stroke-width="2"/><text x="187" y="321" font-size="26" font-weight="700">Rede de Conceitos</text><text x="187" y="346" font-size="18" class="muted">Consulta: Inteligência Artificial</text>
+<g id="exportar-rede"><rect x="928" y="299" width="197" height="46" rx="17" class="control"/><path d="M952 326v7h25v-7 M964 310v16m-7-6 7 7 7-7" class="icon"/><text x="991" y="328" font-size="18">Exportar Rede</text></g>
+<g id="exportar-imagem"><rect x="1145" y="299" width="223" height="46" rx="17" class="control"/><rect x="1168" y="310" width="27" height="23" rx="2" class="icon"/><path d="m1170 330 8-10 5 5 5-7 6 8" class="icon"/><circle cx="1176" cy="316" r="2" fill="#666"/><text x="1210" y="328" font-size="18">Exportar Imagem</text></g>
+<g id="conexoes" class="edge">
+<path d="M720 658 468 500"/>
+<path d="M720 658 772 468"/>
+<path d="M720 658 1041 562"/>
+<path d="M720 658 1020 770"/>
+<path d="M720 658 731 841"/>
+<path d="M720 658 462 810"/>
+<path d="M720 658 392 648"/>
+<path d="M468 500 376 438"/>
+<path d="M468 500 511 418"/>
+<path d="M468 500 355 510"/>
+<path d="M772 468 731 381"/>
+<path d="M772 468 851 396"/>
+<path d="M772 468 894 469"/>
+<path d="M1041 562 1154 473"/>
+<path d="M1041 562 1204 539"/>
+<path d="M1041 562 1204 619"/>
+<path d="M1020 770 1155 703"/>
+<path d="M1020 770 1189 762"/>
+<path d="M1020 770 1165 830"/>
+<path d="M1020 770 1072 883"/>
+<path d="M731 841 621 910"/>
+<path d="M731 841 745 930"/>
+<path d="M731 841 846 903"/>
+<path d="M462 810 331 793"/>
+<path d="M462 810 317 854"/>
+<path d="M462 810 361 900"/>
+<path d="M462 810 447 902"/>
+<path d="M392 648 281 581"/>
+<path d="M392 648 250 654"/>
+<path d="M392 648 284 720"/>
+</g><g id="conceitos-secundarios">
+<g id="aprendizado"><circle cx="468" cy="500" r="42" class="node"/>
+<rect x="473" y="477" width="131" height="55" rx="22" class="node"/>
+<text x="529" y="496" class="node-label"><tspan x="529" dy="0">Aprendizado de</tspan><tspan x="529" dy="20">Máquina</tspan></text>
+</g>
+<g id="redes-neurais"><circle cx="772" cy="468" r="48" class="node"/>
+<text x="772" y="464" class="node-label"><tspan x="772" dy="0">Redes</tspan><tspan x="772" dy="20">Neurais</tspan></text>
+</g>
+<g id="linguagem"><circle cx="1041" cy="562" r="65" class="node"/>
+<text x="1041" y="548" class="node-label"><tspan x="1041" dy="0">Processamento</tspan><tspan x="1041" dy="20">de Linguagem</tspan><tspan x="1041" dy="20">Natural</tspan></text>
+</g>
+<g id="generativa"><circle cx="1020" cy="770" r="61" class="node"/>
+<text x="1020" y="776" class="node-label"><tspan x="1020" dy="0">IA Generativa</tspan></text>
+</g>
+<g id="etica"><circle cx="731" cy="841" r="46" class="node"/>
+<text x="731" y="837" class="node-label"><tspan x="731" dy="0">Ética e</tspan><tspan x="731" dy="20">Impacto</tspan></text>
+</g>
+<g id="aplicacoes"><circle cx="462" cy="810" r="50" class="node"/>
+<text x="462" y="816" class="node-label"><tspan x="462" dy="0">Aplicações</tspan></text>
+</g>
+<g id="visao"><circle cx="392" cy="648" r="55" class="node"/>
+<text x="392" y="644" class="node-label"><tspan x="392" dy="0">Visão</tspan><tspan x="392" dy="20">Computacional</tspan></text>
+</g>
+</g><g id="subconceitos">
+<circle cx="376" cy="438" r="7" fill="#ccc" stroke="#777"/><rect x="268.3" y="398" width="137.39999999999998" height="28" rx="14" class="leaf"/>
+<text x="337" y="418" class="label"><tspan x="337" dy="0">Supervisionado</tspan></text>
+<circle cx="511" cy="418" r="7" fill="#ccc" stroke="#777"/><rect x="429.1" y="379" width="169.79999999999998" height="28" rx="14" class="leaf"/>
+<text x="514" y="399" class="label"><tspan x="514" dy="0">Não supervisionado</tspan></text>
+<circle cx="355" cy="510" r="7" fill="#ccc" stroke="#777"/><rect x="248.45" y="472" width="113.1" height="28" rx="14" class="leaf"/>
+<text x="305" y="492" class="label"><tspan x="305" dy="0">Por reforço</tspan></text>
+<circle cx="731" cy="381" r="7" fill="#ccc" stroke="#777"/><rect x="669.35" y="340" width="129.3" height="28" rx="14" class="leaf"/>
+<text x="734" y="360" class="label"><tspan x="734" dy="0">Deep Learning</tspan></text>
+<circle cx="851" cy="396" r="7" fill="#ccc" stroke="#777"/><rect x="858.8" y="360" width="56.4" height="28" rx="14" class="leaf"/>
+<text x="887" y="380" class="label"><tspan x="887" dy="0">CNNs</tspan></text>
+<circle cx="894" cy="469" r="7" fill="#ccc" stroke="#777"/><rect x="907.8" y="437" width="56.4" height="28" rx="14" class="leaf"/>
+<text x="936" y="457" class="label"><tspan x="936" dy="0">RNNs</tspan></text>
+<circle cx="1154" cy="473" r="7" fill="#ccc" stroke="#777"/><rect x="1165.8" y="440" width="56.4" height="28" rx="14" class="leaf"/>
+<text x="1194" y="460" class="label"><tspan x="1194" dy="0">LLMs</tspan></text>
+<circle cx="1204" cy="539" r="7" fill="#ccc" stroke="#777"/><rect x="1210.6" y="510" width="88.8" height="28" rx="14" class="leaf"/>
+<text x="1255" y="530" class="label"><tspan x="1255" dy="0">Chatbots</tspan></text>
+<circle cx="1204" cy="619" r="7" fill="#ccc" stroke="#777"/><rect x="1219.45" y="591" width="113.1" height="46" rx="14" class="leaf"/>
+<text x="1276" y="610" class="label"><tspan x="1276" dy="0">Análise de</tspan><tspan x="1276" dy="20">sentimentos</tspan></text>
+<circle cx="1155" cy="703" r="7" fill="#ccc" stroke="#777"/><rect x="1164.2" y="682" width="153.6" height="28" rx="14" class="leaf"/>
+<text x="1241" y="702" class="label"><tspan x="1241" dy="0">Geração de texto</tspan></text>
+<circle cx="1189" cy="762" r="7" fill="#ccc" stroke="#777"/><rect x="1195.1" y="743" width="169.79999999999998" height="28" rx="14" class="leaf"/>
+<text x="1280" y="763" class="label"><tspan x="1280" dy="0">Geração de imagens</tspan></text>
+<circle cx="1165" cy="830" r="7" fill="#ccc" stroke="#777"/><rect x="1174.15" y="812" width="161.7" height="28" rx="14" class="leaf"/>
+<text x="1255" y="832" class="label"><tspan x="1255" dy="0">Geração de vídeos</tspan></text>
+<circle cx="1072" cy="883" r="7" fill="#ccc" stroke="#777"/><rect x="1082.05" y="873" width="177.9" height="28" rx="14" class="leaf"/>
+<text x="1171" y="893" class="label"><tspan x="1171" dy="0">Criação de conteúdo</tspan></text>
+<circle cx="621" cy="910" r="7" fill="#ccc" stroke="#777"/><rect x="536.2" y="927" width="153.6" height="28" rx="14" class="leaf"/>
+<text x="613" y="947" class="label"><tspan x="613" dy="0">Viés algorítmico</tspan></text>
+<circle cx="745" cy="930" r="7" fill="#ccc" stroke="#777"/><rect x="699.45" y="942" width="113.1" height="28" rx="14" class="leaf"/>
+<text x="756" y="962" class="label"><tspan x="756" dy="0">Privacidade</tspan></text>
+<circle cx="846" cy="903" r="7" fill="#ccc" stroke="#777"/><rect x="837.3" y="916" width="137.39999999999998" height="28" rx="14" class="leaf"/>
+<text x="906" y="936" class="label"><tspan x="906" dy="0">Regulamentação</tspan></text>
+<circle cx="331" cy="793" r="7" fill="#ccc" stroke="#777"/><rect x="255.75" y="780" width="64.5" height="28" rx="14" class="leaf"/>
+<text x="288" y="800" class="label"><tspan x="288" dy="0">Saúde</tspan></text>
+<circle cx="317" cy="854" r="7" fill="#ccc" stroke="#777"/><rect x="212.6" y="836" width="88.8" height="28" rx="14" class="leaf"/>
+<text x="257" y="856" class="label"><tspan x="257" dy="0">Educação</tspan></text>
+<circle cx="361" cy="900" r="7" fill="#ccc" stroke="#777"/><rect x="264.6" y="895" width="88.8" height="28" rx="14" class="leaf"/>
+<text x="309" y="915" class="label"><tspan x="309" dy="0">Finanças</tspan></text>
+<circle cx="447" cy="902" r="7" fill="#ccc" stroke="#777"/><rect x="405.55" y="914" width="96.89999999999999" height="28" rx="14" class="leaf"/>
+<text x="454" y="934" class="label"><tspan x="454" dy="0">Indústria</tspan></text>
+<circle cx="281" cy="581" r="7" fill="#ccc" stroke="#777"/><rect x="166.5" y="547" width="105" height="46" rx="14" class="leaf"/>
+<text x="219" y="566" class="label"><tspan x="219" dy="0">Detecção</tspan><tspan x="219" dy="20">de objetos</tspan></text>
+<circle cx="250" cy="654" r="7" fill="#ccc" stroke="#777"/><rect x="103.30000000000001" y="621" width="137.39999999999998" height="46" rx="14" class="leaf"/>
+<text x="172" y="640" class="label"><tspan x="172" dy="0">Reconhecimento</tspan><tspan x="172" dy="20">de imagens</tspan></text>
+<circle cx="284" cy="720" r="7" fill="#ccc" stroke="#777"/><rect x="154.45" y="697" width="113.1" height="46" rx="14" class="leaf"/>
+<text x="211" y="716" class="label"><tspan x="211" dy="0">Segmentação</tspan><tspan x="211" dy="20">de imagens</tspan></text>
+</g><g id="conceito-central"><circle cx="720" cy="658" r="94" fill="#d6d6d6" stroke="#444" stroke-width="2"/><text x="720" y="651" text-anchor="middle" font-size="27" font-weight="700"><tspan x="720">Inteligência</tspan><tspan x="720" dy="32">Artificial</tspan></text></g></g></g><text x="40" y="2354" font-size="16" class="muted">Wireframe para revisão · Estrutura e componentes das duas referências</text></svg>

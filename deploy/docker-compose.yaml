@@ -1,0 +1,31 @@
+name: vertex
+
+services:
+  backend:
+    image: ${VERTEX_REGISTRY_IMAGE:?Defina VERTEX_REGISTRY_IMAGE no arquivo .env}/backend:${VERTEX_VERSION:-0.1.0}
+    environment:
+      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+  frontend:
+    image: ${VERTEX_REGISTRY_IMAGE:?Defina VERTEX_REGISTRY_IMAGE no arquivo .env}/frontend:${VERTEX_VERSION:-0.1.0}
+    ports:
+      - "127.0.0.1:${VERTEX_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

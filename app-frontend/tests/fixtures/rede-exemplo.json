@@ -1,0 +1,12 @@
+{
+  "directed": false,
+  "nodes": [
+    { "id": "a", "label": "Alfa", "group": "Equipe A", "score": 1.5 },
+    { "id": "b", "label": "Beta", "group": "Equipe A", "score": 2.5 },
+    { "id": "c", "label": "Gama", "group": "Equipe B", "score": 3.5 }
+  ],
+  "links": [
+    { "source": "a", "target": "b" },
+    { "source": "b", "target": "c" }
+  ]
+}

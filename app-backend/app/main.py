@@ -1,0 +1,133 @@
+import logging
+import json
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import cast
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
+
+from .config import load_environment
+from .ml.apply_bardosova import apply_bardosova
+from .networks import ClusterRequest, NetworkData, graph_to_network, network_to_graph
+from .openalex import (
+    OpenAlexMeta, OpenAlexResponse, OpenAlexWork, SearchRequest,
+    build_citation_network, iter_work_pages,
+)
+from .openalex_limits import OpenAlexUsage, OpenAlexWait
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    load_environment()
+    yield
+
+
+app = FastAPI(
+    title="Vertex API",
+    version="0.1.0",
+    description="API para busca de papers no OpenAlex e geração de redes com machine learning.",
+    lifespan=lifespan,
+)
+
+
+@app.get("/health", tags=["Sistema"])
+def health() -> dict[str, str]:
+    return {"status": "ok", "service": "app-backend"}
+
+
+@app.post("/api/networks/cluster", tags=["Redes"], response_model=NetworkData, response_model_exclude_none=True)
+def cluster_network(request: ClusterRequest) -> NetworkData:
+    """Recebe uma rede e devolve nós, arestas e comunidades, sem salvar arquivos."""
+    try:
+        graph = network_to_graph(request.network)
+        graph.delete_vertices([index for index, degree in enumerate(graph.degree(mode="all")) if degree == 0])
+        if graph.vcount() == 0:
+            raise HTTPException(422, "A rede não possui nós conectados por arestas. Nenhuma rede foi gerada.")
+        result = apply_bardosova(
+            graph, weights=request.weights,
+            use_major_component=request.use_major_component,
+        )
+    except (TypeError, ValueError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except RuntimeError as error:
+        logger.exception("Falha ao clusterizar a rede.")
+        raise HTTPException(
+            status_code=503,
+            detail="O modelo está indisponível. Verifique os recursos NLTK no backend.",
+        ) from error
+    return graph_to_network(result)
+
+
+def progress_event(
+    stage: str, completed: int | None = None, total: int | None = None,
+    *, usage: OpenAlexUsage | None = None, wait: OpenAlexWait | None = None,
+) -> str:
+    event: dict[str, object] = {"type": "progress", "stage": stage, "completed": completed, "total": total}
+    if usage is not None:
+        event["usage"] = usage.model_dump()
+    if wait is not None:
+        event.update(reason=wait.reason, retry_at=wait.retry_at, retry_after=wait.retry_after)
+    return json.dumps(event) + "\n"
+
+
+async def search_events(query: str, api_key: str) -> AsyncIterator[str]:
+    works: dict[str, OpenAlexWork] = {}
+    expected = 0
+    usage = OpenAlexUsage()
+    try:
+        yield progress_event("collecting", 0)
+        async for page in iter_work_pages(query, api_key):
+            if isinstance(page, OpenAlexWait):
+                usage = page.usage
+                yield progress_event("waiting", len(works), expected or None, usage=usage, wait=page)
+                continue
+            if page.usage is not None:
+                usage = page.usage
+            expected = max(expected, page.meta.count)
+            for work in page.results:
+                works.setdefault(work.id, work)
+            yield progress_event("collecting", len(works), max(expected, len(works)), usage=usage)
+        if len(works) < expected:
+            raise HTTPException(502, f"Coleta incompleta: {len(works)} de {expected} artigos. Nenhuma rede parcial foi gerada; tente novamente.")
+        yield progress_event("building", usage=usage)
+        papers = OpenAlexResponse(meta=OpenAlexMeta(count=len(works), next_cursor=None), results=list(works.values()))
+        network = await run_in_threadpool(build_citation_network, papers, query)
+        works.clear()
+        del papers
+        yield progress_event("clustering", usage=usage)
+        result = await run_in_threadpool(cluster_network, ClusterRequest(network=network))
+        result.graph["plotted_papers"] = len(result.nodes)
+        result.graph["disconnected_papers"] = len(network.nodes) - cast(int, network.graph["isolated_papers"]) - len(result.nodes)
+        result.graph["cluster_count"] = len({node.model_extra["ClusterIndex"] for node in result.nodes if node.model_extra})
+        result.graph["openalex_usage"] = usage.model_dump()
+        yield progress_event("transferring", usage=usage)
+        # Helios cannot infer an attribute schema when its first value is null.
+        # Missing optional bibliographic fields are represented by absent keys.
+        payload = await run_in_threadpool(result.model_dump_json, exclude_none=True)
+        yield '{"type":"network","network":'
+        yield payload
+        yield '}\n'
+    except HTTPException as error:
+        detail = error.detail if isinstance(error.detail, dict) else {"message": str(error.detail)}
+        yield json.dumps({"type": "error", "status": error.status_code, "usage": usage.model_dump(), **detail}, ensure_ascii=False) + "\n"
+    except Exception:
+        logger.exception("Falha durante a geração completa da rede.")
+        yield json.dumps({"type": "error", "status": 500, "message": "Não foi possível concluir a geração da rede. Nenhum resultado parcial foi apresentado."}, ensure_ascii=False) + "\n"
+
+
+@app.post("/api/networks/search", tags=["Redes"], response_class=StreamingResponse)
+async def search_network(request: SearchRequest) -> StreamingResponse:
+    """Transmite progresso e, ao concluir todos os cursores, a rede completa em NDJSON."""
+    api_key = os.getenv("OPENALEX_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(503, "Configure OPENALEX_API_KEY no backend para coletar todos os artigos. O OpenAlex exige uma chave para paginar além da primeira página.")
+    return StreamingResponse(
+        search_events(request.query, api_key),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )

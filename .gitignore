@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.cache/
+.sites-runtime/
+*.local
+.venv/
+__pycache__/
+.pytest_cache/
+.nltk_data/
+*.py[cod]
+.env
+.env.*
+!.env.example

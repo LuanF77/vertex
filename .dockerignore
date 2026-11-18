@@ -1,0 +1,18 @@
+# Only application sources and dependency manifests enter the build context.
+**
+!package.json
+!package-lock.json
+!app-frontend/
+!app-frontend/**
+!app-backend/
+!app-backend/**
+
+**/node_modules
+**/dist
+**/.venv
+**/.nltk_data
+**/__pycache__
+**/*.py[cod]
+**/tests
+**/.env
+**/.env.*

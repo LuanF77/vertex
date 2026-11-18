@@ -1,0 +1,100 @@
+# Vertex
+
+O projeto está organizado em dois apps. O frontend usa npm e o backend usa Python com uv.
+
+- `app-frontend/` contém a versão 1.0.0 do frontend aprovada pelo usuário, com React, TypeScript, Vite e Helios.
+- `app-backend/` contém a API em Python e FastAPI, com `GET /health`, `POST /api/networks/search`, `POST /api/networks/cluster`, documentação em `/docs` e o modelo de comunidades e rotulagem em `app/ml`.
+
+Os arquivos de referência visual ficam na raiz. O frontend pertence ao npm workspace e usa o `package-lock.json` da raiz. O backend tem seu próprio ambiente `.venv` e lockfile `uv.lock`.
+
+## Instalar
+
+Execute na raiz do projeto.
+
+```sh
+npm ci
+npm run install:backend
+```
+
+## Executar
+
+Frontend em `http://127.0.0.1:5173`.
+
+```sh
+npm run dev:frontend
+```
+
+Backend em `http://127.0.0.1:8000`, com documentação interativa em `http://127.0.0.1:8000/docs`, em outro terminal.
+
+```sh
+npm run dev:backend
+```
+
+`npm run dev` também inicia o frontend. Os comandos do backend requerem uv e Python 3.12. Para alterar a porta, execute `uv run --directory app-backend uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload`.
+
+## Executar com Docker
+
+Requer Docker com contêineres Linux e Docker Compose v2. Execute os comandos na raiz do projeto. Não é necessário instalar Node, Python ou uv na máquina hospedeira.
+
+Se a chave já estiver em `app-backend/.env`, use esse arquivo diretamente:
+
+```sh
+docker compose --env-file app-backend/.env up --build -d
+```
+
+Se estiver no `.env` da raiz, basta:
+
+```sh
+docker compose up --build -d
+```
+
+Para uma instalação nova, copie `.env.example` para `.env` e preencha `OPENALEX_API_KEY` localmente. Nunca inclua a chave no código. Sem chave, a interface e a importação continuam disponíveis; a pesquisa no OpenAlex informa que falta configurá-la. Variáveis definidas no terminal prevalecem sobre as do arquivo selecionado.
+
+Acesse `http://localhost:8080`. A porta pode ser alterada com `VERTEX_PORT` no arquivo de ambiente selecionado. A publicação é restrita a `127.0.0.1` nesta camada; HTTPS, autenticação e acesso externo serão configurados quando definirmos o deploy.
+
+- `app-frontend/Dockerfile` compila o frontend pelo workspace e pelo lockfile da raiz. A imagem final contém Caddy e os arquivos estáticos, sem Node nem servidor de desenvolvimento.
+- `app-backend/Dockerfile` instala as dependências de produção com `uv.lock` e inclui os recursos NLTK na imagem. O processo executa sem recarga automática e sem privilégios de root.
+- `docker-compose.yaml` mantém a API na rede interna, aguarda seu healthcheck antes de iniciar o frontend e reinicia os serviços após falhas. Os dois contêineres executam como usuário sem privilégios de root.
+- `app-frontend/Caddyfile` encaminha `/api/*`, `/health`, `/docs`, `/redoc` e `/openapi.json` ao backend, preservando os caminhos e o streaming de progresso. O restante é servido como frontend no mesmo endereço.
+- `.dockerignore` exclui arquivos de ambiente, dependências locais, caches, testes e referências visuais do contexto de build. A chave é injetada somente no backend, ao iniciar o contêiner.
+
+O build precisa de internet para obter as imagens, dependências e recursos NLTK. Não é necessário baixá-los durante uma geração de rede. Não há volumes de redes nem banco de dados: o processamento permanece em memória. A arquitetura não é fixada no Compose; a execução em ARM precisa ser validada no servidor escolhido.
+
+Comandos de acompanhamento, usando o mesmo `--env-file` da inicialização quando aplicável:
+
+```sh
+docker compose ps
+docker compose logs -f
+docker compose down
+```
+
+Após modificar a chave, recrie o serviço com `docker compose up -d --force-recreate backend`, acrescentando o mesmo `--env-file` quando necessário. `restart` sozinho não atualiza as variáveis do contêiner. Após alterar código, execute novamente `up --build -d`.
+
+## Publicar imagens e instalar em outro computador
+
+As imagens usam os nomes `${VERTEX_REGISTRY_IMAGE}/frontend:${VERTEX_VERSION}` e `${VERTEX_REGISTRY_IMAGE}/backend:${VERTEX_VERSION}`. Os valores locais padrão são `vertex` e `0.1.0`. O repositório privado é [LuanF77/vertex](https://github.com/LuanF77/vertex). Para distribuir pelo GitHub Container Registry, usamos `VERTEX_REGISTRY_IMAGE=ghcr.io/luanf77/vertex`, sempre em minúsculas.
+
+O workflow `.github/workflows/publish-images.yaml` constrói as duas imagens para `linux/amd64` e as publica no GHCR ao enviar uma tag como `v0.1.0`, ou ao executar manualmente a ação. Ele usa o `GITHUB_TOKEN` temporário do próprio repositório, com `contents:read` e `packages:write`. Não é necessário cadastrar uma chave do OpenAlex nem um token pessoal no workflow. A visibilidade dos pacotes deve ser conferida após a primeira publicação; pacotes novos são privados por padrão no GHCR.
+
+Após criar o repositório remoto e enviar a branch `main`, publique uma versão com:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Espere o workflow concluir antes de instalar. O diretório [`deploy/`](deploy/README.md) contém um Compose independente, sem `build` e sem caminhos para o código-fonte. Entregue ao professor apenas os três arquivos desse diretório; o prefixo do registry já está configurado no arquivo de exemplo. A chave real deve ser preenchida somente no computador que executará o app.
+
+No computador de destino, as operações principais são `docker compose pull` e `docker compose up -d --wait`. Para pacotes privados, conceda acesso de leitura e autentique o Docker com um token classic de escopo `read:packages`. O procedimento completo, incluindo atualização e diagnóstico, está no [guia de instalação](deploy/README.md).
+
+## Verificar e compilar
+
+```sh
+npm test
+npm run typecheck:backend
+npm run build
+```
+
+`npm test` executa os testes dos dois apps. `npm run build` gera o frontend em `app-frontend/dist`. `npm run preview` serve esse build e `npm run start:backend` inicia a API em Python.
+
+O desenvolvimento continua em camadas, com revisão do usuário antes de avançar para a próxima. “Gerar rede” pesquisa títulos e resumos no OpenAlex e percorre todos os cursores da consulta, sem limitar a quantidade de artigos. A barra mostra a coleta real e as etapas de construção, clusterização e renderização. A rede só é apresentada após concluir a coleta; falhas não viram resultados parciais. O processamento permanece em memória. É necessário configurar `OPENALEX_API_KEY` no backend para paginar. Veja a preparação e o contrato de streaming no [README do backend](app-backend/README.md).

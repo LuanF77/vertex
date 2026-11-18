@@ -1,0 +1,7 @@
+{
+  "include": ["app-backend/app", "app-backend/tests"],
+  "venvPath": "app-backend",
+  "venv": ".venv",
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "standard"
+}

@@ -1,0 +1,28 @@
+{
+  "name": "app-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/heliosDemo.test.ts tests/importNetwork.test.ts tests/networkExport.test.ts tests/clusterNetwork.test.ts tests/searchNetwork.test.ts tests/connectedNetwork.test.ts",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview --host 127.0.0.1"
+  },
+  "dependencies": {
+    "helios-network": "0.10.4",
+    "helios-web": "0.10.9",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "typescript": "~5.9.3",
+    "vite": "^6.4.6",
+    "tsx": "^4.20.0"
+  }
+}

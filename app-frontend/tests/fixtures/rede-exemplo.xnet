@@ -1,0 +1,17 @@
+#XNET 1.0.0
+#vertices 3
+#edges undirected
+0 1
+1 2
+#v "label" s
+"Alfa"
+"Beta"
+"Gama"
+#v "group" s
+"Equipe A"
+"Equipe A"
+"Equipe B"
+#v "score" f
+1.5
+2.5
+3.5
