@@ -54,7 +54,10 @@ jobs:
           curl --fail http://127.0.0.1:8080/health
 
       - name: Publish both images
-        run: docker compose --env-file .env.example push
+        run: |
+          for service in backend frontend; do
+            docker push --platform linux/amd64 "$VERTEX_REGISTRY_IMAGE/$service:$VERTEX_VERSION"
+          done
 
       - name: Stop verification containers
         if: always()
