@@ -1,4 +1,4 @@
-import type { RequestUsage, SearchProgress, SearchSummary } from '../types/network';
+import type { RequestUsage, SearchCriteria, SearchProgress, SearchSummary } from '../types/network';
 import { postRequest, readNetworkData } from './requestNetwork';
 
 function readUsage(value: unknown): RequestUsage | undefined {
@@ -12,8 +12,8 @@ function readUsage(value: unknown): RequestUsage | undefined {
   return { requests: value.requests, pages: value.pages, credits: value.credits, creditsComplete: value.credits_complete };
 }
 
-export async function searchNetwork(query: string, onProgress: (progress: SearchProgress) => void, signal?: AbortSignal) {
-  const response = await postRequest('/api/networks/search', { query }, signal, 'application/x-ndjson');
+export async function searchNetwork(criteria: SearchCriteria, onProgress: (progress: SearchProgress) => void, signal?: AbortSignal) {
+  const response = await postRequest('/api/networks/search', criteria, signal, 'application/x-ndjson');
   if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
     throw new Error('A API não retornou o progresso da geração. Atualize o backend e tente novamente.');
   }

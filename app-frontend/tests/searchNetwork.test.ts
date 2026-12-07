@@ -36,7 +36,7 @@ test('envia somente a consulta e recebe progresso fragmentado e UTF-8 antes da r
     assert.equal((options.headers as Record<string, string>).Accept, 'application/x-ndjson');
     return streamed([collecting, { ...collecting, completed: 3 }, { type: 'progress', stage: 'clustering', completed: null, total: null }, { type: 'network', network: result }], 1);
   });
-  const { network, summary } = await searchNetwork(query, value => progress.push(value));
+  const { network, summary } = await searchNetwork({ query }, value => progress.push(value));
   try {
     assert.equal(network.nodeCount, 2);
     assert.equal(network.edgeCount, 1);
@@ -52,26 +52,61 @@ test('envia somente a consulta e recebe progresso fragmentado e UTF-8 antes da r
 test('falha na coleta após páginas recebidas não apresenta uma rede parcial', async (context) => {
   context.mock.method(globalThis, 'fetch', async () => streamed([collecting, { type: 'error', status: 429, message: 'Limite do OpenAlex atingido' }]));
   const progress: SearchProgress[] = [];
-  await assert.rejects(searchNetwork('graph', value => progress.push(value)), /Limite do OpenAlex/);
+  await assert.rejects(searchNetwork({ query: 'graph' }, value => progress.push(value)), /Limite do OpenAlex/);
   assert.equal(progress[0].completed, 1);
+});
+
+test('envia várias seleções por filtro mesmo com o tópico vazio', async (context) => {
+  const criteria = {
+    author_ids: ['A123', 'A456', 'A789'],
+    institution_ids: ['I123', 'I456'],
+    country_codes: ['BR', 'PT'],
+    address: '"São Paulo" OR "Lisboa"',
+  };
+  const fetch = context.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    assert.deepEqual(JSON.parse(options.body as string), criteria);
+    return streamed([{ type: 'network', network: result }]);
+  });
+  const { network } = await searchNetwork(criteria, () => undefined);
+  network.dispose();
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('lê rede de cinco autores com tópico nulo em uma resposta antiga', async (context) => {
+  const criteria = { author_ids: ['A1', 'A2', 'A3', 'A4', 'A5'] };
+  const graph = {
+    ...result.graph,
+    query: null,
+    search_scope: 'authorships',
+    search_filters: criteria,
+    openalex_usage: { requests: 1, pages: 1, credits: null, credits_complete: false },
+  };
+  context.mock.method(globalThis, 'fetch', async () => streamed([{ type: 'network', network: { ...result, graph } }]));
+
+  const { network, summary } = await searchNetwork(criteria, () => undefined);
+  try {
+    assert.equal(network.nodeCount, 2);
+    assert.equal(network.edgeCount, 1);
+    assert.deepEqual(summary.usage, { requests: 1, pages: 1, credits: null, creditsComplete: false });
+  } finally { network.dispose(); }
 });
 
 test('rejeita uma transmissão encerrada sem resultado, mesmo com coleta em 100%', async (context) => {
   context.mock.method(globalThis, 'fetch', async () => streamed([{ ...collecting, completed: 3 }]));
-  await assert.rejects(searchNetwork('graph', () => undefined), /antes de receber a rede completa/);
+  await assert.rejects(searchNetwork({ query: 'graph' }, () => undefined), /antes de receber a rede completa/);
 });
 
 test('rejeita resultados incompletos ou sem declaração de coleta completa', async (context) => {
   const fetch = context.mock.method(globalThis, 'fetch', async () => streamed([{ type: 'network', network: { ...result, graph: { ...result.graph, total_results: 250 } } }]));
-  await assert.rejects(searchNetwork('graph', () => undefined), /informações incompletas/);
+  await assert.rejects(searchNetwork({ query: 'graph' }, () => undefined), /informações incompletas/);
   fetch.mock.mockImplementation(async () => streamed([{ type: 'network', network: { ...result, graph: { ...result.graph, collection_complete: false } } }]));
-  await assert.rejects(searchNetwork('graph', () => undefined), /informações incompletas/);
+  await assert.rejects(searchNetwork({ query: 'graph' }, () => undefined), /informações incompletas/);
 });
 
 test('confere a contabilidade dos isolados mesmo quando excedem o número de nós exibidos', async (context) => {
   const graph = { ...result.graph, total_results: 10, collected_papers: 10, isolated_papers: 8 };
   const fetch = context.mock.method(globalThis, 'fetch', async () => streamed([{ type: 'network', network: { ...result, graph } }]));
-  const { network, summary } = await searchNetwork('graph', () => undefined);
+  const { network, summary } = await searchNetwork({ query: 'graph' }, () => undefined);
   try {
     assert.equal(network.nodeCount, 2);
     assert.equal(summary.totalResults, 10);
@@ -79,34 +114,34 @@ test('confere a contabilidade dos isolados mesmo quando excedem o número de nó
   } finally { network.dispose(); }
   for (const invalid of [{ plotted_papers: 3 }, { isolated_papers: 7 }, { collected_papers: 9 }, { isolated_papers: -1 }]) {
     fetch.mock.mockImplementation(async () => streamed([{ type: 'network', network: { ...result, graph: { ...graph, ...invalid } } }]));
-    await assert.rejects(searchNetwork('graph', () => undefined), /informações incompletas/);
+    await assert.rejects(searchNetwork({ query: 'graph' }, () => undefined), /informações incompletas/);
   }
 });
 
 test('informa falta de chave antes do início do streaming', async (context) => {
   context.mock.method(globalThis, 'fetch', async () => Response.json({ detail: 'Configure OPENALEX_API_KEY no backend' }, { status: 503 }));
-  await assert.rejects(searchNetwork('graph', () => undefined), /OPENALEX_API_KEY/);
+  await assert.rejects(searchNetwork({ query: 'graph' }, () => undefined), /OPENALEX_API_KEY/);
 });
 
 test('distingue isolados de artigos com arestas fora do maior componente', async (context) => {
   const graph = { ...result.graph, total_results: 7, collected_papers: 7, isolated_papers: 1, disconnected_papers: 4 };
   const fetch = context.mock.method(globalThis, 'fetch', async () => streamed([{ type: 'network', network: { ...result, graph } }]));
-  const { network, summary } = await searchNetwork('graph', () => undefined);
+  const { network, summary } = await searchNetwork({ query: 'graph' }, () => undefined);
   try {
     assert.equal(network.nodeCount, 2);
     assert.deepEqual(summary, { totalResults: 7, isolatedPapers: 1, disconnectedPapers: 4, clusterCount: 1 });
   } finally { network.dispose(); }
   for (const disconnected_papers of [-1, 3, 4.5, undefined]) {
     fetch.mock.mockImplementation(async () => streamed([{ type: 'network', network: { ...result, graph: { ...graph, disconnected_papers } } }]));
-    await assert.rejects(searchNetwork('graph', () => undefined), /informações incompletas/);
+    await assert.rejects(searchNetwork({ query: 'graph' }, () => undefined), /informações incompletas/);
   }
 });
 
 test('recusa contagens inválidas e erro recebido após um resultado', async (context) => {
   const fetch = context.mock.method(globalThis, 'fetch', async () => streamed([{ ...collecting, completed: -1 }]));
-  await assert.rejects(searchNetwork('graph', () => undefined), /Contagem de progresso inválida/);
+  await assert.rejects(searchNetwork({ query: 'graph' }, () => undefined), /Contagem de progresso inválida/);
   fetch.mock.mockImplementation(async () => streamed([{ type: 'network', network: result }, { type: 'error', message: 'Processamento interrompido' }]));
-  await assert.rejects(searchNetwork('graph', () => undefined), /Processamento interrompido/);
+  await assert.rejects(searchNetwork({ query: 'graph' }, () => undefined), /Processamento interrompido/);
 });
 
 test('propaga o cancelamento durante a transmissão e libera o leitor', async (context) => {
@@ -121,7 +156,7 @@ test('propaga o cancelamento durante a transmissão e libera o leitor', async (c
     });
     return new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson' } });
   });
-  await assert.rejects(searchNetwork('graph', () => controller.abort(), controller.signal), /Aborted/);
+  await assert.rejects(searchNetwork({ query: 'graph' }, () => controller.abort(), controller.signal), /Aborted/);
 });
 
 test('pausa mantém a contagem e o consumo até a retomada da mesma execução', async (context) => {
@@ -134,7 +169,7 @@ test('pausa mantém a contagem e o consumo até a retomada da mesma execução',
     { ...collecting, completed: 3, usage: finalUsage },
     { type: 'network', network: { ...result, graph: { ...result.graph, openalex_usage: finalUsage } } },
   ]));
-  const { network, summary } = await searchNetwork('graph', value => progress.push(value));
+  const { network, summary } = await searchNetwork({ query: 'graph' }, value => progress.push(value));
   try {
     assert.equal(fetch.mock.callCount(), 1);
     assert.deepEqual(progress.map(value => value.completed), [2, 2, 3]);
@@ -150,7 +185,7 @@ test('erro de franquia preserva diagnóstico de consumo, sem transformar crédit
     collecting,
     { type: 'error', kind: 'daily_budget', message: 'Franquia diária esgotada', usage: { requests: 2, pages: 1, credits: 10, credits_complete: false } },
   ]));
-  await assert.rejects(searchNetwork('graph', value => progress.push(value)), /Franquia diária esgotada/);
+  await assert.rejects(searchNetwork({ query: 'graph' }, value => progress.push(value)), /Franquia diária esgotada/);
   assert.deepEqual(progress.at(-1)?.usage, { requests: 2, pages: 1, credits: 10, creditsComplete: false });
 });
 
@@ -158,5 +193,5 @@ test('recusa intervalo de pausa inválido', async (context) => {
   context.mock.method(globalThis, 'fetch', async () => streamed([
     { ...collecting, stage: 'waiting', reason: 'rate_limit', retry_at: 'invalid', retry_after: -1 },
   ]));
-  await assert.rejects(searchNetwork('graph', () => undefined), /Intervalo de retomada inválido/);
+  await assert.rejects(searchNetwork({ query: 'graph' }, () => undefined), /Intervalo de retomada inválido/);
 });

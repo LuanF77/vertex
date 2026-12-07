@@ -131,7 +131,7 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
         ]);
         if (cancelled) return;
 
-        const searchResult = source.kind === 'search' ? await searchNetwork(source.query, onProgress, controller.signal) : null;
+        const searchResult = source.kind === 'search' ? await searchNetwork(source.criteria, onProgress, controller.signal) : null;
         const network = searchResult ? searchResult.network : source.kind === 'cluster'
           ? await clusterNetwork(source.network, controller.signal)
           : source.kind === 'file' ? await importNetworkFile(source.file) : await createDemoNetwork();

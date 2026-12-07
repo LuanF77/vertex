@@ -45,7 +45,9 @@ Até 1100 px de largura, a navegação passa para um menu expansível, com estad
 
 Formulário com campo de pesquisa rotulado, botão “Gerar rede” e painel translúcido com ilustração em SVG e orientações da referência. Até 600 px de largura, os controles ficam empilhados e o painel recebe espaçamentos e tipografia menores.
 
-O envio por Enter ou botão não recarrega a página. Campo vazio ou contendo apenas espaços mantém o botão desabilitado. “Gerar rede” envia somente o texto para `POST /api/networks/search`. A busca usa `search.title_and_abstract` e percorre todos os cursores, sem seletor ou teto de artigos. A rede clusterizada é recebida em memória após a coleta completa.
+Escolha **Por tópico** para pesquisar títulos e resumos, **Por autor** para selecionar um ou mais perfis por nome ou ORCID, ou **Por afiliação** para pesquisar por instituição, país ou endereço. Cada modo exige pelo menos um de seus critérios principais e guarda seu rascunho ao alternar entre opções. Em **Filtros opcionais**, você pode combinar os demais critérios. As seleções do mesmo campo usam OR, e os campos preenchidos usam AND.
+
+O envio por Enter ou pelo botão “Gerar rede” envia os critérios do modo ativo para `POST /api/networks/search`. A coleta percorre todos os cursores, e a rede clusterizada é recebida em memória após a coleta completa.
 
 A ajuda expansível “Como pesquisar: AND, OR e aspas” explica operadores em maiúsculas, AND implícito, precedência, aspas e parênteses, com exemplos e link para a documentação oficial. O texto é encaminhado sem reescrever os booleanos.
 

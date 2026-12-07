@@ -6,7 +6,7 @@ Base da API do Vertex em Python 3.12 e FastAPI.
 
 - `app/main.py` é a entrada da API.
 - `app/networks.py` define o contrato JSON e converte as redes em memória.
-- `app/openalex.py` percorre os cursores da busca em títulos/resumos e constrói a rede de citações de todos os artigos coletados.
+- `app/openalex.py` busca sugestões de autores e instituições, percorre os cursores da busca de artigos e constrói a rede de citações.
 - `app/ml/apply_bardosova.py` detecta comunidades com Infomap e calcula seus rótulos.
 - `app/ml/word_lemmatizer.py` prepara e tokeniza os textos em inglês.
 - `app/ml/treatments.py` normaliza títulos e resumos invertidos do OpenAlex.
@@ -111,12 +111,26 @@ Entradas inválidas retornam HTTP 422. A indisponibilidade do modelo retorna HTT
 `POST /api/networks/search` executa o fluxo completo, sem gravar a rede:
 
 ```json
-{"query": "(cancer OR tumor) AND \"machine learning\""}
+{"query": "(cancer OR tumor) AND \"machine learning\"", "country_codes": ["BR", "PT"], "address": "\"São Paulo\" OR Lisboa"}
 ```
 
-O backend chama `GET https://api.openalex.org/works` com **`search.title_and_abstract`**, `cursor`, `per_page` e `select`. O texto booleano é encaminhado sem reescrever operadores ou aspas. Começa com `cursor=*` e segue `next_cursor` até seu encerramento. `per_page=100` é o tamanho de cada página permitido pelo serviço, não um limite total. Não há teto de artigos nem corte em 10 mil resultados; o campo antigo `limit` é rejeitado.
+Envie pelo menos um critério. Os campos preenchidos são combinados com AND no nível do artigo. Os valores da mesma lista são combinados com OR. Cada lista aceita de 1 a 100 valores, seguindo o limite de OR por filtro do OpenAlex.
 
-Cada nó representa um artigo que corresponde à consulta. Cada aresta direcionada representa uma citação registrada em `referenced_works`, do artigo que cita para o citado, quando ambos pertencem aos resultados da consulta. Referências externas, auto-referências e arestas repetidas não são adicionadas. Não são criadas conexões por similaridade textual. Todos os artigos são coletados; antes da clusterização, os nós sem arestas e os componentes menores são removidos. Apenas o maior componente conectado fraco é mantido, com todos os seus clusters. A seleção considera a quantidade de nós e ignora a direção das arestas para determinar a conectividade; as direções originais são preservadas. O universo é o resultado da consulta em títulos e resumos, não todo o catálogo do OpenAlex.
+| Campo | O que pesquisa no OpenAlex |
+| --- | --- |
+| `query` | Títulos e resumos via `search.title_and_abstract`, preservando operadores e aspas. |
+| `author_ids` | IDs de autores no OpenAlex, por exemplo `["A5023888391", "A5086928770"]`. |
+| `institution_ids` | IDs de instituições da afiliação, por exemplo `["I63966007"]`. |
+| `country_codes` | Códigos ISO dos países da afiliação, por exemplo `["BR", "PT"]`. |
+| `address` | Texto original da afiliação, como cidade, departamento ou nome publicado da instituição. |
+
+Autor e instituição também aceitam URLs completas dos respectivos IDs. Para encontrá-los por nome, use `GET /api/networks/search/suggestions/authors?q=...` ou `GET /api/networks/search/suggestions/institutions?q=...`. As sugestões de autores também aceitam ORCID. Os resultados incluem `id`, `display_name` e, quando disponível, `hint` com contexto para identificá-los.
+
+Para clientes que enviam um único valor, `author_id`, `institution_id` e `country_code` continuam disponíveis. Use um formato por campo na mesma consulta.
+
+A coleta no endpoint `/works` começa com `cursor=*` e segue `next_cursor` até seu encerramento, em páginas de até 100 artigos. Quando existem filtros de autoria ou afiliação, `graph.search_filters` registra os valores usados.
+
+Cada nó representa um artigo que corresponde aos critérios de busca. Cada aresta direcionada representa uma citação registrada em `referenced_works`, do artigo que cita para o citado, quando ambos pertencem aos resultados. Referências externas, autorreferências e arestas repetidas são descartadas. Todos os artigos são coletados antes da clusterização do maior componente conectado fraco. A seleção considera a quantidade de nós e ignora a direção das arestas para determinar a conectividade. A rede preserva as direções originais e todos os clusters desse componente.
 
 O Infomap mantém o fluxo não direcionado e a rotulagem pelos títulos. O resultado final é `NetworkData`, com os atributos bibliográficos, `ClusterIndex`, `ClusterName` e metadados em `graph`: consulta, escopo, `total_results` e `collected_papers` (todos os artigos coletados), `plotted_papers` (nós do maior componente), `isolated_papers` (artigos sem arestas excluídos), `disconnected_papers` (artigos em componentes menores excluídos), grupos, instante da consulta e `collection_complete=true`. A soma de `plotted_papers`, `isolated_papers` e `disconnected_papers` corresponde à quantidade coletada. Redes sem nenhum nó com arestas retornam erro 422 com mensagem explicativa. Campos bibliográficos ausentes são omitidos do JSON, em vez de enviados como `null`, para compatibilidade com a inferência de atributos do Helios.
 

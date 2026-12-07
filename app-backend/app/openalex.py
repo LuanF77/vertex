@@ -1,27 +1,68 @@
-"""Busca em títulos/resumos e construção de uma rede de citações reais."""
+"""Busca de artigos no OpenAlex e construção de uma rede de citações reais."""
 
 from datetime import UTC, datetime, timedelta
 from collections.abc import AsyncGenerator
 import asyncio
 import math
+import re
+from typing import Annotated, Literal, Self
 
 from fastapi import HTTPException
 import httpx2 as httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .networks import NetworkData, NetworkLink, NetworkNode
 from .openalex_limits import OpenAlexUsage, OpenAlexWait, limit_reason, record_credits, retry_after_seconds
 
-WORKS_URL = "https://api.openalex.org/works"
+OPENALEX_URL = "https://api.openalex.org"
 SELECT_FIELDS = "id,title,doi,publication_year,cited_by_count,referenced_works,primary_topic"
 PAGE_SIZE = 100
 MAX_RATE_LIMIT_RETRIES = 5
+MAX_FILTER_VALUES = 100
+
+AuthorId = Annotated[str, Field(pattern=r"^(?:https://openalex\.org/)?A[0-9]+$", max_length=64)]
+InstitutionId = Annotated[str, Field(pattern=r"^(?:https://openalex\.org/)?I[0-9]+$", max_length=64)]
+CountryCode = Annotated[str, Field(pattern=r"^[A-Za-z]{2}$"), AfterValidator(str.upper)]
 
 
 class SearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    query: str = Field(min_length=1, max_length=500)
+    query: str | None = Field(default=None, min_length=1, max_length=500)
+    author_id: AuthorId | None = None
+    institution_id: InstitutionId | None = None
+    country_code: CountryCode | None = None
+    author_ids: list[AuthorId] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
+    institution_ids: list[InstitutionId] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
+    country_codes: list[CountryCode] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
+    address: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @field_validator("address")
+    @classmethod
+    def validate_address(cls, value: str | None) -> str | None:
+        # O OpenAlex interpreta uma chave depois de uma vírgula como outro filtro.
+        if value is not None and re.search(r",\s*[\w.]+\s*:", value):
+            raise ValueError("O endereço deve conter apenas a consulta de afiliação.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_criteria(self) -> Self:
+        for singular, plural in ((self.author_id, self.author_ids), (self.institution_id, self.institution_ids), (self.country_code, self.country_codes)):
+            if singular and plural:
+                raise ValueError("Envie um valor ou uma lista para cada filtro.")
+        if not self.model_dump(exclude_none=True):
+            raise ValueError("Preencha pelo menos um critério de busca.")
+        return self
+
+
+class OpenAlexSuggestion(BaseModel):
+    id: str = Field(pattern=r"^https://openalex\.org/[AI][0-9]+$")
+    display_name: str
+    hint: str | None = None
+
+
+class OpenAlexSuggestions(BaseModel):
+    results: list[OpenAlexSuggestion]
 
 
 class OpenAlexTopic(BaseModel):
@@ -49,53 +90,86 @@ class OpenAlexResponse(BaseModel):
     usage: OpenAlexUsage | None = None
 
 
-async def fetch_work_page(client: httpx.AsyncClient, query: str, cursor: str) -> httpx.Response:
+def openalex_client(api_key: str) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        headers={"User-Agent": "Vertex/0.1", "Authorization": f"Bearer {api_key}"},
+        timeout=30,
+    )
+
+
+async def fetch_openalex(client: httpx.AsyncClient, path: str, params: dict[str, str | int]) -> httpx.Response:
     try:
-        response = await client.get(
-            WORKS_URL,
-            params={
-                "search.title_and_abstract": query,
-                "per_page": PAGE_SIZE,
-                "cursor": cursor,
-                "select": SELECT_FIELDS,
-            },
-        )
-        return response
+        return await client.get(f"{OPENALEX_URL}/{path}", params=params)
     except httpx.TimeoutException as error:
         raise HTTPException(504, "O OpenAlex demorou a responder. Tente novamente.") from error
     except httpx.RequestError as error:
         raise HTTPException(502, "Não foi possível conectar ao OpenAlex. Tente novamente.") from error
 
 
-def parse_work_page(response: httpx.Response) -> OpenAlexResponse:
+def check_openalex_response(response: httpx.Response) -> None:
     if response.status_code == 400:
         raise HTTPException(422, "O OpenAlex recusou a consulta. Confira os operadores, as aspas e os parênteses.")
     if response.status_code in (401, 403):
         raise HTTPException(503, "O OpenAlex recusou o acesso. Verifique OPENALEX_API_KEY no backend.")
     if not response.is_success:
         raise HTTPException(502, "O OpenAlex está indisponível. Tente novamente mais tarde.")
+
+
+async def suggest_entities(entity: Literal["authors", "institutions"], query: str, api_key: str) -> list[OpenAlexSuggestion]:
+    if entity == "authors" and re.fullmatch(r"[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9Xx]", query):
+        query = f"https://orcid.org/{query.upper()}"
+    async with openalex_client(api_key) as client:
+        response = await fetch_openalex(client, f"autocomplete/{entity}", {"q": query})
+    if response.status_code == 429:
+        raise HTTPException(429, "O OpenAlex limitou as consultas de sugestões. Tente novamente mais tarde.")
+    check_openalex_response(response)
+    try:
+        suggestions = OpenAlexSuggestions.model_validate(response.json())
+    except ValueError as error:
+        raise HTTPException(502, "O OpenAlex retornou sugestões incompatíveis. Tente novamente.") from error
+    prefix = "A" if entity == "authors" else "I"
+    return [suggestion for suggestion in suggestions.results if suggestion.id.rsplit("/", 1)[-1].startswith(prefix)]
+
+
+def parse_work_page(response: httpx.Response) -> OpenAlexResponse:
+    check_openalex_response(response)
     try:
         return OpenAlexResponse.model_validate(response.json())
     except ValueError as error:
         raise HTTPException(502, "O OpenAlex retornou dados incompatíveis. Tente novamente.") from error
 
 
-async def iter_work_pages(query: str, api_key: str) -> AsyncGenerator[OpenAlexResponse | OpenAlexWait, None]:
+async def iter_work_pages(search: SearchRequest, api_key: str) -> AsyncGenerator[OpenAlexResponse | OpenAlexWait, None]:
     """Percorre todos os cursores; PAGE_SIZE é o lote da API, não um limite total."""
     cursor: str | None = "*"
     seen_cursors: set[str] = set()
     usage = OpenAlexUsage()
     retries = 0
-    async with httpx.AsyncClient(
-        headers={"User-Agent": "Vertex/0.1", "Authorization": f"Bearer {api_key}"},
-        timeout=30,
-    ) as client:
+    params: dict[str, str | int] = {"per_page": PAGE_SIZE, "select": SELECT_FIELDS}
+    if search.query:
+        params["search.title_and_abstract"] = search.query
+    filters = []
+    for key, singular, plural in (
+        ("authorships.author.id", search.author_id, search.author_ids),
+        ("authorships.institutions.id", search.institution_id, search.institution_ids),
+        ("authorships.countries", search.country_code, search.country_codes),
+    ):
+        values = plural or ([singular] if singular else [])
+        if values:
+            unique_values = dict.fromkeys(value.removeprefix("https://openalex.org/") for value in values)
+            filters.append(f"{key}:{'|'.join(unique_values)}")
+    if search.address:
+        filters.append(f"raw_affiliation_strings.search:{search.address}")
+    if filters:
+        params["filter"] = ",".join(filters)
+
+    async with openalex_client(api_key) as client:
         while cursor is not None:
             if not cursor or cursor in seen_cursors:
                 raise HTTPException(502, "O OpenAlex repetiu um cursor. A coleta foi interrompida sem gerar uma rede parcial.")
             usage.requests += 1
             try:
-                response = await fetch_work_page(client, query, cursor)
+                response = await fetch_openalex(client, "works", {**params, "cursor": cursor})
             except HTTPException as error:
                 usage.credits_complete = False
                 raise HTTPException(error.status_code, {"message": str(error.detail), "usage": usage.model_dump()}) from error
@@ -134,14 +208,14 @@ async def iter_work_pages(query: str, api_key: str) -> AsyncGenerator[OpenAlexRe
             retries = 0
 
 
-def build_citation_network(response: OpenAlexResponse, query: str) -> NetworkData:
+def build_citation_network(response: OpenAlexResponse, search: SearchRequest) -> NetworkData:
     # Keep relevance order, removing duplicate IDs without adding outside papers.
     works: dict[str, OpenAlexWork] = {}
     for work in response.results:
         works.setdefault(work.id, work)
     ordered = list(works.values())
     if not ordered:
-        raise HTTPException(404, "Nenhum artigo encontrado em títulos e resumos. Experimente outros termos ou OR.")
+        raise HTTPException(404, "Nenhum artigo corresponde aos critérios de busca. Ajuste os termos ou filtros.")
     links = []
     seen = set()
     for work in ordered:
@@ -163,14 +237,16 @@ def build_citation_network(response: OpenAlexResponse, query: str) -> NetworkDat
         })
         for work in ordered
     ]
+    search_metadata = search.model_dump(mode="json", exclude_none=True, exclude={"query"})
     return NetworkData(
         directed=True,
         nodes=nodes,
         links=links,
         graph={
             "source": "OpenAlex",
-            "query": query,
-            "search_scope": "title_and_abstract",
+            **({"query": search.query} if search.query is not None else {}),
+            "search_scope": "title_and_abstract" if search.query else "authorships",
+            **({"search_filters": search_metadata} if search_metadata else {}),
             "relation": "citation",
             "total_results": response.meta.count,
             "collected_papers": len(nodes),

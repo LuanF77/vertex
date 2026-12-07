@@ -12,6 +12,14 @@ export type SearchSummary = {
   usage?: RequestUsage;
 };
 
+export type SearchCriteria = {
+  query?: string;
+  author_ids?: string[];
+  institution_ids?: string[];
+  country_codes?: string[];
+  address?: string;
+};
+
 export type RequestUsage = {
   requests: number;
   pages: number;
@@ -32,12 +40,11 @@ export type SearchProgress = {
 export type NetworkSource =
   | { kind: 'demo' }
   | { kind: 'file'; file: File }
-  | { kind: 'search'; query: string }
+  | { kind: 'search'; criteria: SearchCriteria; name: string }
   | { kind: 'cluster'; network: object; name: string };
 
 export function networkSourceName(source: NetworkSource) {
   if (source.kind === 'file') return source.file.name;
-  if (source.kind === 'search') return source.query;
-  if (source.kind === 'cluster') return source.name;
+  if (source.kind === 'search' || source.kind === 'cluster') return source.name;
   return 'Watts–Strogatz · Helios-Web';
 }

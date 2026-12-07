@@ -33,9 +33,11 @@ export async function readNetworkData(data: unknown) {
   }
   const metadata: Record<string, unknown> = 'graph' in data && data.graph && typeof data.graph === 'object' && !Array.isArray(data.graph)
     ? data.graph as Record<string, unknown> : {};
+  // Helios cannot infer the type of a graph attribute with a null value.
+  const graph = Object.fromEntries(Object.entries(metadata).filter(([, value]) => value !== null));
   try {
-    return { network: await HeliosNetwork.fromNodeLinkJSON(data), metadata };
-  } catch {
-    throw new Error('Não foi possível ler a rede retornada pela API.');
+    return { network: await HeliosNetwork.fromNodeLinkJSON({ ...data, graph }), metadata };
+  } catch (error) {
+    throw new Error('Não foi possível ler a rede retornada pela API.', { cause: error });
   }
 }

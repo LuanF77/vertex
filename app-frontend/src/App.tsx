@@ -39,7 +39,7 @@ export default function App() {
       <div className="space-background" aria-hidden="true" />
       <Header />
       <main id="main-content" className={`home-content${status !== 'empty' ? ' has-network' : ''}`} aria-label="Vertex">
-        <NetworkSearch busy={status === 'loading'} onGenerate={(query) => loadNetwork({ kind: 'search', query })} />
+        <NetworkSearch busy={status === 'loading'} onGenerate={(criteria, name) => loadNetwork({ kind: 'search', criteria, name })} />
         <NetworkPanel
           key={attempt}
           status={status} source={source} stats={stats} error={error}

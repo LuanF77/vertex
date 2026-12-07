@@ -60,7 +60,8 @@ def test_cursor_pagination_crosses_10000_without_limiting_and_preserves_query(mo
     mock_openalex(monkeypatch, handler)
 
     async def collect():
-        return [page async for page in openalex.iter_work_pages(query, "test-key") if isinstance(page, openalex.OpenAlexResponse)]
+        search = openalex.SearchRequest(query=query)
+        return [page async for page in openalex.iter_work_pages(search, "test-key") if isinstance(page, openalex.OpenAlexResponse)]
 
     pages = asyncio.run(collect())
     assert sum(len(page.results) for page in pages) == total
@@ -71,7 +72,7 @@ def test_cursor_pagination_crosses_10000_without_limiting_and_preserves_query(mo
 def test_citation_network_keeps_real_direction_attributes_and_isolates():
     data = works_response()
     data["results"].append({"id": "https://openalex.org/W1", "title": "duplicate"})
-    network = openalex.build_citation_network(openalex.OpenAlexResponse.model_validate(data), "graph")
+    network = openalex.build_citation_network(openalex.OpenAlexResponse.model_validate(data), openalex.SearchRequest(query="graph"))
     assert network.directed
     assert [node.id for node in network.nodes] == ["https://openalex.org/W1", "https://openalex.org/W2", "https://openalex.org/W3"]
     assert network.nodes[0].title == "Graph neural networks"
@@ -223,9 +224,96 @@ def test_error_on_later_page_keeps_first_page_from_becoming_a_network(monkeypatc
     assert not any(event["type"] == "network" for event in stream)
 
 
-@pytest.mark.parametrize("body", [{"query": " "}, {"query": "x" * 501}, {"query": "graph", "limit": 100}])
+@pytest.mark.parametrize("body", [
+    {}, {"query": " "}, {"query": "x" * 501}, {"query": "graph", "limit": 100},
+    {"author_id": "I123"}, {"institution_id": "https://example.org/I123"},
+    {"country_code": "BRA"}, {"address": "Lisboa, publication_year:2024"},
+    {"author_ids": []}, {"author_ids": ["A1", "I123"]},
+    {"institution_ids": ["I1", "I2|I3"]}, {"country_codes": ["BR", "BRA"]},
+    {"author_id": "A1", "author_ids": ["A2"]},
+    {"country_codes": ["BR"] * 101},
+])
 def test_invalid_queries_or_legacy_limit_are_rejected(body):
     assert client.post("/api/networks/search", json=body).status_code == 422
+
+
+@pytest.mark.parametrize(("criteria", "expected_filter"), [
+    ({"author_id": "https://openalex.org/A123"}, "authorships.author.id:A123"),
+    ({"institution_id": "I456"}, "authorships.institutions.id:I456"),
+    ({"country_code": "br"}, "authorships.countries:BR"),
+    ({"address": '"São Paulo", Brasil'}, 'raw_affiliation_strings.search:"São Paulo", Brasil'),
+    (
+        {"query": '(graph OR network) AND "machine learning"', "author_id": "A123", "institution_id": "I456", "country_code": "BR", "address": '"São Paulo"'},
+        'authorships.author.id:A123,authorships.institutions.id:I456,authorships.countries:BR,raw_affiliation_strings.search:"São Paulo"',
+    ),
+    (
+        {"author_ids": ["A123", "https://openalex.org/A456", "https://openalex.org/A123", "A789", "A101", "A102"]},
+        "authorships.author.id:A123|A456|A789|A101|A102",
+    ),
+    (
+        {
+            "query": "graph",
+            "author_ids": ["A123", "A456"],
+            "institution_ids": ["I123", "I456"],
+            "country_codes": ["br", "AR"],
+            "address": '"São Paulo" OR "Buenos Aires"',
+        },
+        'authorships.author.id:A123|A456,authorships.institutions.id:I123|I456,authorships.countries:BR|AR,raw_affiliation_strings.search:"São Paulo" OR "Buenos Aires"',
+    ),
+])
+def test_fielded_search_preserves_filters_across_pages(criteria, expected_filter, context, monkeypatch):
+    data = works_response()
+    cursors = []
+
+    def handler(request):
+        assert request.url.path == "/works"
+        params = request.url.params
+        assert params["filter"] == expected_filter
+        assert params.get("search.title_and_abstract") == criteria.get("query")
+        cursors.append(params["cursor"])
+        first = params["cursor"] == "*"
+        return httpx.Response(200, json={
+            "meta": {"count": 3, "next_cursor": "next" if first else None},
+            "results": data["results"][:2] if first else data["results"][2:],
+        })
+
+    mock_openalex(monkeypatch, handler)
+    model = importlib.import_module("app.ml.apply_bardosova")
+    monkeypatch.setattr(model, "load_tokenizer_input", lambda: context)
+    stream = events(client.post("/api/networks/search", json=criteria))
+    assert cursors == ["*", "next"]
+    graph = stream[-1]["network"]["graph"]
+    if "query" in criteria:
+        assert graph["query"] == criteria["query"]
+    else:
+        assert "query" not in graph
+    expected_metadata = {key: value for key, value in criteria.items() if key != "query"}
+    if "country_code" in expected_metadata:
+        expected_metadata["country_code"] = expected_metadata["country_code"].upper()
+    if "country_codes" in expected_metadata:
+        expected_metadata["country_codes"] = [code.upper() for code in expected_metadata["country_codes"]]
+    assert graph["search_filters"] == expected_metadata
+    assert graph["collected_papers"] == 3
+
+
+@pytest.mark.parametrize(("entity", "entity_id", "query", "upstream_query"), [
+    ("authors", "A123", "Pesquisa São Paulo", "Pesquisa São Paulo"),
+    ("institutions", "I456", "Pesquisa São Paulo", "Pesquisa São Paulo"),
+    ("authors", "A123", "0000-0002-1694-233x", "https://orcid.org/0000-0002-1694-233X"),
+])
+def test_entity_suggestions_return_disambiguation(entity, entity_id, query, upstream_query, monkeypatch):
+    suggestion = {"id": f"https://openalex.org/{entity_id}", "display_name": "Nome de exemplo", "hint": "São Paulo, Brasil"}
+
+    def handler(request):
+        assert request.url.path == f"/autocomplete/{entity}"
+        assert request.url.params["q"] == upstream_query
+        assert request.headers["Authorization"] == "Bearer test-key"
+        return httpx.Response(200, json={"results": [{**suggestion, "works_count": 10}]})
+
+    mock_openalex(monkeypatch, handler)
+    response = client.get(f"/api/networks/search/suggestions/{entity}", params={"q": f" {query} "})
+    assert response.status_code == 200
+    assert response.json() == [suggestion]
 
 
 def test_temporary_limit_resumes_same_cursor_and_preserves_papers_and_usage(context, monkeypatch):
@@ -311,7 +399,7 @@ def test_cancel_wait_closes_client_without_retrying(monkeypatch):
     mock_openalex(monkeypatch, handler)
 
     async def cancel():
-        iterator = openalex.iter_work_pages("graph", "test-key")
+        iterator = openalex.iter_work_pages(openalex.SearchRequest(query="graph"), "test-key")
         wait = await anext(iterator)
         assert isinstance(wait, openalex.OpenAlexWait)
         assert wait.retry_after == 300

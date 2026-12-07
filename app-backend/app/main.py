@@ -3,9 +3,9 @@ import json
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import cast
+from typing import Annotated, Literal, cast
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -13,8 +13,8 @@ from .config import load_environment
 from .ml.apply_bardosova import apply_bardosova
 from .networks import ClusterRequest, NetworkData, graph_to_network, network_to_graph
 from .openalex import (
-    OpenAlexMeta, OpenAlexResponse, OpenAlexWork, SearchRequest,
-    build_citation_network, iter_work_pages,
+    OpenAlexMeta, OpenAlexResponse, OpenAlexSuggestion, OpenAlexWork, SearchRequest,
+    build_citation_network, iter_work_pages, suggest_entities,
 )
 from .openalex_limits import OpenAlexUsage, OpenAlexWait
 
@@ -75,13 +75,13 @@ def progress_event(
     return json.dumps(event) + "\n"
 
 
-async def search_events(query: str, api_key: str) -> AsyncIterator[str]:
+async def search_events(search: SearchRequest, api_key: str) -> AsyncIterator[str]:
     works: dict[str, OpenAlexWork] = {}
     expected = 0
     usage = OpenAlexUsage()
     try:
         yield progress_event("collecting", 0)
-        async for page in iter_work_pages(query, api_key):
+        async for page in iter_work_pages(search, api_key):
             if isinstance(page, OpenAlexWait):
                 usage = page.usage
                 yield progress_event("waiting", len(works), expected or None, usage=usage, wait=page)
@@ -96,7 +96,7 @@ async def search_events(query: str, api_key: str) -> AsyncIterator[str]:
             raise HTTPException(502, f"Coleta incompleta: {len(works)} de {expected} artigos. Nenhuma rede parcial foi gerada; tente novamente.")
         yield progress_event("building", usage=usage)
         papers = OpenAlexResponse(meta=OpenAlexMeta(count=len(works), next_cursor=None), results=list(works.values()))
-        network = await run_in_threadpool(build_citation_network, papers, query)
+        network = await run_in_threadpool(build_citation_network, papers, search)
         works.clear()
         del papers
         yield progress_event("clustering", usage=usage)
@@ -127,7 +127,21 @@ async def search_network(request: SearchRequest) -> StreamingResponse:
     if not api_key:
         raise HTTPException(503, "Configure OPENALEX_API_KEY no backend para coletar todos os artigos. O OpenAlex exige uma chave para paginar além da primeira página.")
     return StreamingResponse(
-        search_events(request.query, api_key),
+        search_events(request, api_key),
         media_type="application/x-ndjson",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+@app.get("/api/networks/search/suggestions/{entity}", tags=["Redes"])
+async def search_suggestions(
+    entity: Literal["authors", "institutions"],
+    q: Annotated[str, Query(min_length=2, max_length=200)],
+) -> list[OpenAlexSuggestion]:
+    query = q.strip()
+    if len(query) < 2:
+        raise HTTPException(422, "Digite pelo menos dois caracteres para buscar sugestões.")
+    api_key = os.getenv("OPENALEX_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(503, "Configure OPENALEX_API_KEY no backend para buscar sugestões no OpenAlex.")
+    return await suggest_entities(entity, query, api_key)
