@@ -447,3 +447,15 @@ def test_work_details_rejects_bad_id_and_reports_missing_data(monkeypatch):
     assert response.status_code == 200
     assert response.json()["abstract"] is None
     assert response.json()["doi"] is None
+
+
+def test_network_preserves_author_and_institution_names():
+    data = works_response()
+    data['results'][0]['authorships'] = [
+        {'author': {'display_name': 'Maria Silva'}, 'institutions': [{'display_name': 'Universidade A'}]},
+        {'author': {'display_name': 'João'}, 'institutions': [{'display_name': 'Universidade A'}]},
+    ]
+    result = openalex.build_citation_network(openalex.OpenAlexResponse.model_validate(data), openalex.SearchRequest(query='graph'))
+    assert result.nodes[0].model_extra is not None
+    assert result.nodes[0].model_extra['authors'] == 'Maria Silva; João'
+    assert result.nodes[0].model_extra['institutions'] == 'Universidade A'

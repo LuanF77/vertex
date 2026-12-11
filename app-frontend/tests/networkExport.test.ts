@@ -94,3 +94,16 @@ test('JSON omite buffers internos do renderizador que perderiam seus tipos nativ
     source.dispose();
   }
 });
+
+
+test('exportação preserva IDs OpenAlex e arestas para reimportação', async () => {
+  const source = await HeliosNetwork.fromNodeLinkJSON({ nodes: [{id:'https://openalex.org/W1'}, {id:'https://openalex.org/W2'}], links: [{source:'https://openalex.org/W1', target:'https://openalex.org/W2'}] });
+  try {
+    const json = JSON.parse(await (await exportNetworkJSON(source)).text());
+    assert.equal(json.nodes[0].id, 'https://openalex.org/W1');
+    assert.equal(json.links[0].source, 'https://openalex.org/W1');
+    const restored = await HeliosNetwork.fromNodeLinkJSON(json);
+    try { assert.equal(restored.getNodeStringAttribute('_original_ids_', 0), 'https://openalex.org/W1'); }
+    finally { restored.dispose(); }
+  } finally { source.dispose(); }
+});

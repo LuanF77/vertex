@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import type { Helios } from 'helios-web';
+import type { FilterRule, Helios } from 'helios-web';
 import type { NodeColorMapping } from '../lib/nodeAttributes';
 import { networkSourceName } from '../types/network';
 import type { NetworkSource, NetworkStats, SearchProgress } from '../types/network';
@@ -13,6 +13,7 @@ import type { NetworkBackground } from '../lib/networkBackground';
 
 export type HeliosGraphHandle = {
   exportNetwork: () => Promise<Blob>;
+  applyFilters: (rules: FilterRule[]) => void;
   exportImage: () => Promise<Blob>;
 };
 
@@ -45,6 +46,11 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
   const [edgeOpacity, setEdgeOpacity] = useState(.5);
 
   useImperativeHandle(ref, () => ({
+    applyFilters(rules) {
+      if (!view.current) return;
+      if (rules.length) view.current.behavior.filters.replaceRules({ nodeRules: rules, scope: 'render' });
+      else view.current.behavior.filters.clear();
+    },
     async exportNetwork() {
       if (!view.current?.network) throw new Error('A rede ainda não está disponível.');
       return exportNetworkJSON(view.current.network);

@@ -15,6 +15,7 @@ export type SearchSummary = {
 export type SearchCriteria = {
   query?: string;
   network_type?: 'citation' | 'similarity';
+  similarity_method?: 'tfidf' | 'specter';
   markov_time?: number;
   year_from?: number;
   year_to?: number;

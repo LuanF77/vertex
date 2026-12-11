@@ -6,6 +6,8 @@ services:
     build:
       context: .
       dockerfile: app-backend/Dockerfile
+      args:
+        VERTEX_ENABLE_SEMANTIC: ${VERTEX_ENABLE_SEMANTIC:-0}
       labels:
         org.opencontainers.image.source: ${VERTEX_SOURCE_URL:-https://github.com/LuanF77/vertex}
         org.opencontainers.image.version: ${VERTEX_VERSION:-0.1.0}

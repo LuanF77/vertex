@@ -27,16 +27,17 @@ type SearchDraft = {
   yearFrom: string;
   yearTo: string;
   markovTime: string;
+  similarityMethod: 'tfidf' | 'specter';
 };
 
 const emptyDraft: SearchDraft = {
-  query: '', authors: { input: '', selected: [] }, institutions: { input: '', selected: [] }, selectedCountries: [], address: '', networkType: 'citation', yearFrom: '', yearTo: '', markovTime: '1',
+  query: '', authors: { input: '', selected: [] }, institutions: { input: '', selected: [] }, selectedCountries: [], address: '', networkType: 'citation', yearFrom: '', yearTo: '', markovTime: '1', similarityMethod: 'tfidf',
 };
 
 export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) {
   const [mode, setMode] = useState<SearchMode>('topic');
   const [drafts, setDrafts] = useState<Record<SearchMode, SearchDraft>>({ topic: emptyDraft, author: emptyDraft, affiliation: emptyDraft });
-  const { query, authors, institutions, selectedCountries, address, networkType, yearFrom, yearTo, markovTime } = drafts[mode];
+  const { query, authors, institutions, selectedCountries, address, networkType, yearFrom, yearTo, markovTime, similarityMethod } = drafts[mode];
 
   function updateDraft(changes: Partial<SearchDraft>) {
     setDrafts((current) => ({ ...current, [mode]: { ...current[mode], ...changes } }));
@@ -45,6 +46,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
   const criteria: SearchCriteria = {
     query: query.trim() || undefined,
     network_type: networkType,
+    ...(networkType === 'similarity' ? { similarity_method: similarityMethod } : {}),
     markov_time: Number(markovTime),
     year_from: yearFrom ? Number(yearFrom) : undefined,
     year_to: yearTo ? Number(yearTo) : undefined,
@@ -170,7 +172,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
             <option value="citation">Citações</option>
             <option value="similarity">Similaridade textual</option>
           </select>
-          {networkType === 'similarity' && <p>TF-IDF e cosseno de títulos e resumos · até 2.000 artigos · apenas artigos com resumo.</p>}
+          {networkType === 'similarity' && <><label htmlFor="similarity-method">Método de similaridade</label><select id="similarity-method" value={similarityMethod} onChange={(event) => updateDraft({ similarityMethod: event.target.value as 'tfidf' | 'specter' })}><option value="tfidf">TF-IDF (textual)</option><option value="specter">SPECTER (semântica, instalação adicional)</option></select><p>Até 2.000 artigos; apenas artigos com resumo. SPECTER requer instalação adicional e download do modelo.</p></>}
         </fieldset>
         <div className="search-actions">
           <button className="generate-button" type="submit" disabled={!canGenerate}>

@@ -16,7 +16,7 @@ from .networks import NetworkData, NetworkLink, NetworkNode
 from .openalex_limits import OpenAlexUsage, OpenAlexWait, limit_reason, record_credits, retry_after_seconds
 
 OPENALEX_URL = "https://api.openalex.org"
-SELECT_FIELDS = "id,title,doi,publication_year,cited_by_count,referenced_works,primary_topic"
+SELECT_FIELDS = "id,title,doi,publication_year,cited_by_count,referenced_works,primary_topic,authorships"
 PAGE_SIZE = 100
 MAX_RATE_LIMIT_RETRIES = 5
 MAX_FILTER_VALUES = 100
@@ -38,6 +38,7 @@ class SearchRequest(BaseModel):
     country_codes: list[CountryCode] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
     address: str | None = Field(default=None, min_length=1, max_length=500)
     network_type: Literal["citation", "similarity"] = "citation"
+    similarity_method: Literal["tfidf", "specter"] = "tfidf"
     markov_time: float = Field(default=1.0, ge=0.01, le=100, allow_inf_nan=False, strict=True)
     year_from: int | None = Field(default=None, ge=1800, le=2100)
     year_to: int | None = Field(default=None, ge=1800, le=2100)
@@ -57,7 +58,7 @@ class SearchRequest(BaseModel):
                 raise ValueError("Envie um valor ou uma lista para cada filtro.")
         if self.year_from and self.year_to and self.year_from > self.year_to:
             raise ValueError("O ano inicial deve ser anterior ou igual ao ano final.")
-        if not self.model_dump(exclude_none=True, exclude={"network_type", "year_from", "year_to", "markov_time"}):
+        if not self.model_dump(exclude_none=True, exclude={"network_type", "year_from", "year_to", "markov_time", "similarity_method"}):
             raise ValueError("Preencha pelo menos um critério de busca.")
         return self
 
@@ -76,6 +77,15 @@ class OpenAlexTopic(BaseModel):
     display_name: str | None = None
 
 
+class OpenAlexNamedEntity(BaseModel):
+    display_name: str | None = None
+
+
+class OpenAlexAuthorship(BaseModel):
+    author: OpenAlexNamedEntity | None = None
+    institutions: list[OpenAlexNamedEntity] = Field(default_factory=list)
+
+
 class OpenAlexWork(BaseModel):
     id: str = Field(pattern=r"^https://openalex\.org/W\d+$")
     title: str | None = None
@@ -85,6 +95,7 @@ class OpenAlexWork(BaseModel):
     referenced_works: list[str] = Field(default_factory=list)
     primary_topic: OpenAlexTopic | None = None
     abstract_inverted_index: dict[str, list[int]] | None = None
+    authorships: list[OpenAlexAuthorship] = Field(default_factory=list)
 
 
 class OpenAlexLocation(BaseModel):
@@ -276,11 +287,13 @@ def build_citation_network(response: OpenAlexResponse, search: SearchRequest) ->
             "doi": work.doi,
             "publication_year": work.publication_year,
             "cited_by_count": work.cited_by_count,
+            "authors": "; ".join(dict.fromkeys(a.author.display_name for a in work.authorships if a.author and a.author.display_name)) or None,
+            "institutions": "; ".join(dict.fromkeys(i.display_name for a in work.authorships for i in a.institutions if i.display_name)) or None,
             "topic": work.primary_topic.display_name if work.primary_topic and work.primary_topic.display_name else "Sem tópico",
         })
         for work in ordered
     ]
-    search_metadata = search.model_dump(mode="json", exclude_none=True, exclude={"query", "network_type", "markov_time"})
+    search_metadata = search.model_dump(mode="json", exclude_none=True, exclude={"query", "network_type", "markov_time", "similarity_method"})
     return NetworkData(
         directed=True,
         nodes=nodes,

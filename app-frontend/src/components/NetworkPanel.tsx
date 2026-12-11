@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import HeliosGraph from './HeliosGraph';
 import NetworkProgress from './NetworkProgress';
+import NetworkAnalysis from './NetworkAnalysis';
 import NetworkUsage from './NetworkUsage';
 import type { HeliosGraphHandle } from './HeliosGraph';
 import { networkSourceName } from '../types/network';
@@ -230,6 +231,7 @@ export default function NetworkPanel({ status, source, stats, error, onReady, on
           {importControl}
           {dropOverlay}
         </div>
+        {status === 'ready' && <NetworkAnalysis getNetwork={() => graph.current!.exportNetwork()} applyFilters={(rules) => graph.current?.applyFilters(rules)} />}
         <p className="graph-instructions" role="status">
           {status === 'ready' && stats ? `${stats.nodeCount.toLocaleString('pt-BR')} nós · ${stats.edgeCount.toLocaleString('pt-BR')} arestas. Arraste para girar; Shift + arrastar para deslocar; roda do mouse ou dois dedos para ampliar.` : ''}
         </p>

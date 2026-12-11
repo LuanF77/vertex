@@ -1,6 +1,7 @@
 import logging
 import json
 import os
+from importlib.util import find_spec
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal, cast
@@ -9,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from .analysis import AnalysisRequest, analyze_network
 from .config import load_environment
 from .ml.apply_bardosova import apply_bardosova
 from .networks import ClusterRequest, NetworkData, graph_to_network, network_to_graph
@@ -133,6 +135,8 @@ async def search_network(request: SearchRequest) -> StreamingResponse:
     api_key = os.getenv("OPENALEX_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(503, "Configure OPENALEX_API_KEY no backend para coletar todos os artigos. O OpenAlex exige uma chave para paginar além da primeira página.")
+    if request.network_type == "similarity" and request.similarity_method == "specter" and find_spec("sentence_transformers") is None:
+        raise HTTPException(503, "SPECTER não está instalado. Habilite a opção semântica no backend antes de iniciar a busca.")
     return StreamingResponse(
         search_events(request, api_key),
         media_type="application/x-ndjson",
@@ -160,3 +164,11 @@ async def work_details(work_id: Annotated[str, Path(pattern=r"^W[0-9]+$", max_le
     if not api_key:
         raise HTTPException(503, "Configure OPENALEX_API_KEY no backend para consultar o artigo.")
     return await get_work_details(work_id, api_key)
+
+
+@app.post("/api/networks/analyze", tags=["Redes"])
+def analyze(request: AnalysisRequest) -> dict:
+    try:
+        return analyze_network(request)
+    except (ValueError, TypeError) as error:
+        raise HTTPException(422, str(error)) from error

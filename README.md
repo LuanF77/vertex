@@ -110,3 +110,13 @@ Em **Filtros opcionais**, ajuste o tempo de Markov do Infomap antes de gerar a r
 ## Detalhes dos artigos
 
 Clique em um nó para abrir o painel de detalhes. Para identificadores de artigos OpenAlex, o Vertex consulta o registro no momento do clique e mostra, quando disponíveis, título, DOI, resumo e links para a página do artigo e o OpenAlex. Cada consulta utiliza a chave e pode consumir créditos da API. O texto completo pode exigir acesso no site da publicação. Redes importadas exibem os atributos disponíveis no arquivo e consultam o OpenAlex quando o nó possui um identificador de obra válido.
+
+## Exploração da rede
+
+Após gerar ou importar uma rede, abra **Explorar e analisar a rede** e clique em **Preparar análise**. Pesquise e filtre por título, DOI, autores, instituições, ano, citações e cluster; clique em **Aplicar à rede** para ocultar os demais nós sem alterar a clusterização. A linha do tempo e os CSVs usam os artigos filtrados. A análise de intermediação usa a rede inteira exibida, não direcionada e sem pesos (limite: 2.000 nós). A comparação de Markov também usa a rede inteira exibida. **Salvar análise** exporta JSON com os filtros e valores de comparação; ao reimportar, abra a análise e aplique os filtros novamente. O arquivo não armazena a chave da API.
+
+### Similaridade semântica opcional
+
+A busca por similaridade oferece TF-IDF ou SPECTER (`sentence-transformers/allenai-specter`). SPECTER usa título e resumo, cosseno mínimo 0,7 e até 10 vizinhos escolhidos por artigo. Os resultados são exploratórios e devem ser avaliados na área de pesquisa. O primeiro uso baixa o modelo e pode demorar; a execução é feita em CPU. O cache no contêiner é temporário e pode ser baixado novamente após recriá-lo.
+
+Para habilitar no Docker, adicione `VERTEX_ENABLE_SEMANTIC=1` ao `.env` e execute `docker compose up --build -d`. A imagem e o download ocupam espaço adicional. Para execução local use `uv sync --directory app-backend --extra semantic` e inicie com `uv run --directory app-backend --extra semantic uvicorn app.main:app --host 127.0.0.1 --port 8000`. Sem a instalação opcional, o modo TF-IDF continua disponível e a API informa que SPECTER não está instalado.
