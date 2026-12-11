@@ -45,7 +45,7 @@ export default function App() {
           status={status} source={source} stats={stats} error={error}
           onReady={finishLoading} onError={failLoading} onRetry={() => loadNetwork(source)}
           onImport={(file) => loadNetwork({ kind: 'file', file })}
-          onCluster={(network) => loadNetwork({ kind: 'cluster', network, name: 'Rede clusterizada' })}
+          onCluster={(network, markovTime) => loadNetwork({ kind: 'cluster', network, markovTime, name: 'Rede clusterizada' })}
           onCancel={() => {
             busy.current = false;
             setStatus('empty');

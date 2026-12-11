@@ -102,3 +102,11 @@ O desenvolvimento continua em camadas, com revisão do usuário antes de avança
 ## Redes de similaridade textual
 
 Na pesquisa, selecione **Similaridade textual** para comparar títulos e resumos disponíveis no OpenAlex. Esta primeira versão usa TF-IDF e cosseno, não BERT: as arestas representam sobreposição de termos, não equivalência semântica. Cada artigo seleciona até 10 vizinhos com cosseno mínimo de 0,20; a união dessas escolhas forma uma rede não direcionada e ponderada. Artigos sem resumo ou conexões são excluídos da visualização, assim como componentes menores. O limite é de 2.000 resultados na consulta completa; use os filtros, incluindo o novo intervalo de anos, para restringi-la. Os parâmetros e a quantidade de resumos ausentes são registrados nos metadados exportados da rede. Limiares e resultados devem ser avaliados para cada área de pesquisa.
+
+## Tempo de Markov
+
+Em **Filtros opcionais**, ajuste o tempo de Markov do Infomap antes de gerar a rede. O valor padrão é 1 e o intervalo aceito é de 0,01 a 100. Valores maiores tendem a gerar comunidades maiores, e valores menores comunidades mais detalhadas; o resultado depende da rede. O controle junto de **Clusterizar rede** permite comparar valores na rede já visualizada sem consultar o OpenAlex novamente. O parâmetro altera a partição em comunidades, não as arestas. O valor usado é registrado nos metadados da rede.
+
+## Detalhes dos artigos
+
+Clique em um nó para abrir o painel de detalhes. Para identificadores de artigos OpenAlex, o Vertex consulta o registro no momento do clique e mostra, quando disponíveis, título, DOI, resumo e links para a página do artigo e o OpenAlex. Cada consulta utiliza a chave e pode consumir créditos da API. O texto completo pode exigir acesso no site da publicação. Redes importadas exibem os atributos disponíveis no arquivo e consultam o OpenAlex quando o nó possui um identificador de obra válido.

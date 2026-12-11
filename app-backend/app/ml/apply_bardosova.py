@@ -24,6 +24,7 @@ def infomap_apply(
     *,
     seed: int = 123,
     num_trials: int = 100,
+    markov_time: float = 1.0,
 ) -> list[list[str]]:
     """Retorna as comunidades por nível, na ordem dos vértices do igraph.
 
@@ -38,6 +39,8 @@ def infomap_apply(
         raise ValueError("seed deve ser um inteiro entre 1 e 2**32 - 1.")
     if isinstance(num_trials, bool) or not isinstance(num_trials, int) or num_trials < 1:
         raise ValueError("num_trials deve ser um inteiro positivo.")
+    if isinstance(markov_time, bool) or not isinstance(markov_time, (int, float)) or not math.isfinite(markov_time) or not 0.01 <= markov_time <= 100:
+        raise ValueError("markov_time deve estar entre 0,01 e 100.")
     if weights is not None and weights not in network.es.attribute_names():
         raise ValueError(f"Atributo de peso inexistente: {weights}.")
     if network.vcount() == 0:
@@ -65,7 +68,7 @@ def infomap_apply(
         options=Options(
             seed=seed,
             num_trials=num_trials,
-            markov_time=1.0,
+            markov_time=markov_time,
             flow_model="undirected",
             silent=True,
         )
@@ -137,6 +140,7 @@ def apply_bardosova(
     weights: str | None = None,
     seed: int = 123,
     num_trials: int = 100,
+    markov_time: float = 1.0,
     tokenizer_input: TokenizerContext | None = None,
 ) -> ig.Graph:
     """Retorna uma cópia da rede com ClusterIndex e ClusterName nos vértices.
@@ -160,7 +164,7 @@ def apply_bardosova(
         result = network.copy()
     cluster_indices = [0] * result.vcount()
     cluster_names = [""] * result.vcount()
-    levels = infomap_apply(result, weights, seed=seed, num_trials=num_trials)
+    levels = infomap_apply(result, weights, seed=seed, num_trials=num_trials, markov_time=markov_time)
     if result.vcount():
         if "title" not in result.vs.attribute_names():
             raise ValueError("A rede deve conter o atributo de vértice 'title'.")

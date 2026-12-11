@@ -1,29 +1,18 @@
 """Rede lexical de títulos e resumos, com TF-IDF e cosseno."""
 
 from collections import Counter, defaultdict
-from html import unescape
 import math
 import re
 
 from fastapi import HTTPException
 
+from .abstracts import abstract_text
 from .networks import NetworkData, NetworkLink
 from .openalex import OpenAlexResponse, SearchRequest, build_citation_network
 
 MAX_SIMILARITY_PAPERS = 2000
 MIN_SIMILARITY = 0.20
 MAX_NEIGHBORS = 10
-
-
-def abstract_text(index: dict[str, list[int]] | None) -> str:
-    if not index:
-        return ""
-    # Sort the positions rather than allocating an array based on untrusted indices.
-    words = sorted((position, word) for word, positions in index.items() for position in positions if position >= 0)
-    text = unescape(re.sub(r"<[^>]*>", " ", " ".join(word for _, word in words)))
-    if re.search(r"\b(?:no abstract available|abstract not available|an abstract is not available)\b", text, re.I):
-        return ""
-    return text.strip()
 
 
 def build_similarity_network(response: OpenAlexResponse, search: SearchRequest) -> NetworkData:

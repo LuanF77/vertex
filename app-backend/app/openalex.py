@@ -11,6 +11,7 @@ from fastapi import HTTPException
 import httpx2 as httpx
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .abstracts import abstract_text
 from .networks import NetworkData, NetworkLink, NetworkNode
 from .openalex_limits import OpenAlexUsage, OpenAlexWait, limit_reason, record_credits, retry_after_seconds
 
@@ -37,6 +38,7 @@ class SearchRequest(BaseModel):
     country_codes: list[CountryCode] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
     address: str | None = Field(default=None, min_length=1, max_length=500)
     network_type: Literal["citation", "similarity"] = "citation"
+    markov_time: float = Field(default=1.0, ge=0.01, le=100, allow_inf_nan=False, strict=True)
     year_from: int | None = Field(default=None, ge=1800, le=2100)
     year_to: int | None = Field(default=None, ge=1800, le=2100)
 
@@ -55,7 +57,7 @@ class SearchRequest(BaseModel):
                 raise ValueError("Envie um valor ou uma lista para cada filtro.")
         if self.year_from and self.year_to and self.year_from > self.year_to:
             raise ValueError("O ano inicial deve ser anterior ou igual ao ano final.")
-        if not self.model_dump(exclude_none=True, exclude={"network_type", "year_from", "year_to"}):
+        if not self.model_dump(exclude_none=True, exclude={"network_type", "year_from", "year_to", "markov_time"}):
             raise ValueError("Preencha pelo menos um critério de busca.")
         return self
 
@@ -83,6 +85,35 @@ class OpenAlexWork(BaseModel):
     referenced_works: list[str] = Field(default_factory=list)
     primary_topic: OpenAlexTopic | None = None
     abstract_inverted_index: dict[str, list[int]] | None = None
+
+
+class OpenAlexLocation(BaseModel):
+    landing_page_url: str | None = None
+
+
+class WorkDetails(BaseModel):
+    title: str | None = None
+    doi: str | None = None
+    abstract: str | None = None
+    landing_page_url: str | None = None
+
+
+async def get_work_details(work_id: str, api_key: str) -> WorkDetails:
+    async with openalex_client(api_key) as client:
+        response = await fetch_openalex(client, f"works/{work_id}", {"select": "id,title,doi,abstract_inverted_index,primary_location"})
+    if response.status_code == 404:
+        raise HTTPException(404, "Artigo não encontrado no OpenAlex.")
+    if response.status_code == 429:
+        raise HTTPException(429, "O OpenAlex limitou as consultas. Tente novamente mais tarde.")
+    check_openalex_response(response)
+    try:
+        data = response.json()
+        work = OpenAlexWork.model_validate(data)
+        location = OpenAlexLocation.model_validate(data["primary_location"]) if data.get("primary_location") else None
+    except (ValueError, TypeError) as error:
+        raise HTTPException(502, "O OpenAlex retornou dados incompatíveis para o artigo.") from error
+    return WorkDetails(title=work.title, doi=work.doi, abstract=abstract_text(work.abstract_inverted_index) or None,
+                       landing_page_url=location.landing_page_url if location else None)
 
 
 class OpenAlexMeta(BaseModel):
@@ -249,7 +280,7 @@ def build_citation_network(response: OpenAlexResponse, search: SearchRequest) ->
         })
         for work in ordered
     ]
-    search_metadata = search.model_dump(mode="json", exclude_none=True, exclude={"query", "network_type"})
+    search_metadata = search.model_dump(mode="json", exclude_none=True, exclude={"query", "network_type", "markov_time"})
     return NetworkData(
         directed=True,
         nodes=nodes,

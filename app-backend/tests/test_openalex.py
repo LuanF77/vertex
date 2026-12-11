@@ -420,10 +420,30 @@ def test_similarity_search_stream_and_year_filters(context, monkeypatch):
     mock_openalex(monkeypatch, handler)
     model = importlib.import_module("app.ml.apply_bardosova")
     monkeypatch.setattr(model, "load_tokenizer_input", lambda: context)
-    stream = events(client.post("/api/networks/search", json={"query": "graph", "network_type": "similarity", "year_from": 2020, "year_to": 2024}))
+    stream = events(client.post("/api/networks/search", json={"query": "graph", "network_type": "similarity", "year_from": 2020, "year_to": 2024, "markov_time": 2.0}))
     assert stream[-1]["type"] == "network"
     network = stream[-1]["network"]
     assert network["directed"] is False
     assert network["graph"]["relation"] == "similarity"
+    assert network["graph"]["markov_time"] == 2.0
     assert network["graph"]["missing_abstracts"] == 1
     assert network["links"][0]["weight"] > 0.2
+
+
+def test_work_details_reconstructs_abstract_and_returns_article_link(monkeypatch):
+    def handler(request):
+        assert request.url.path == "/works/W123"
+        return httpx.Response(200, json={"id": "https://openalex.org/W123", "title": "Example", "doi": "https://doi.org/10.1234/example", "abstract_inverted_index": {"world": [1], "hello": [0]}, "primary_location": {"landing_page_url": "https://example.org/article"}})
+    mock_openalex(monkeypatch, handler)
+    response = client.get("/api/works/W123")
+    assert response.status_code == 200
+    assert response.json() == {"title": "Example", "doi": "https://doi.org/10.1234/example", "abstract": "hello world", "landing_page_url": "https://example.org/article"}
+
+
+def test_work_details_rejects_bad_id_and_reports_missing_data(monkeypatch):
+    mock_openalex(monkeypatch, lambda request: httpx.Response(200, json={"id": "https://openalex.org/W123", "primary_location": None}))
+    assert client.get("/api/works/bad").status_code == 422
+    response = client.get("/api/works/W123")
+    assert response.status_code == 200
+    assert response.json()["abstract"] is None
+    assert response.json()["doi"] is None

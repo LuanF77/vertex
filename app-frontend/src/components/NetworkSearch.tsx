@@ -26,16 +26,17 @@ type SearchDraft = {
   networkType: 'citation' | 'similarity';
   yearFrom: string;
   yearTo: string;
+  markovTime: string;
 };
 
 const emptyDraft: SearchDraft = {
-  query: '', authors: { input: '', selected: [] }, institutions: { input: '', selected: [] }, selectedCountries: [], address: '', networkType: 'citation', yearFrom: '', yearTo: '',
+  query: '', authors: { input: '', selected: [] }, institutions: { input: '', selected: [] }, selectedCountries: [], address: '', networkType: 'citation', yearFrom: '', yearTo: '', markovTime: '1',
 };
 
 export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) {
   const [mode, setMode] = useState<SearchMode>('topic');
   const [drafts, setDrafts] = useState<Record<SearchMode, SearchDraft>>({ topic: emptyDraft, author: emptyDraft, affiliation: emptyDraft });
-  const { query, authors, institutions, selectedCountries, address, networkType, yearFrom, yearTo } = drafts[mode];
+  const { query, authors, institutions, selectedCountries, address, networkType, yearFrom, yearTo, markovTime } = drafts[mode];
 
   function updateDraft(changes: Partial<SearchDraft>) {
     setDrafts((current) => ({ ...current, [mode]: { ...current[mode], ...changes } }));
@@ -44,6 +45,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
   const criteria: SearchCriteria = {
     query: query.trim() || undefined,
     network_type: networkType,
+    markov_time: Number(markovTime),
     year_from: yearFrom ? Number(yearFrom) : undefined,
     year_to: yearTo ? Number(yearTo) : undefined,
     author_ids: authors.selected.length ? authors.selected.map(({ id }) => id) : undefined,
@@ -57,11 +59,12 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
     : mode === 'author' ? Boolean(criteria.author_ids)
     : affiliationCriteria.some(Boolean);
   const validYears = (!yearFrom || (Number(yearFrom) >= 1800 && Number(yearFrom) <= 2100)) && (!yearTo || (Number(yearTo) >= 1800 && Number(yearTo) <= 2100)) && (!yearFrom || !yearTo || Number(yearFrom) <= Number(yearTo));
-  const canGenerate = !busy && !pendingSelection && primaryFilled && validYears;
+  const validMarkov = markovTime.trim() !== '' && Number.isFinite(Number(markovTime)) && Number(markovTime) >= 0.01 && Number(markovTime) <= 100;
+  const canGenerate = !busy && !pendingSelection && primaryFilled && validYears && validMarkov;
   const hasDraft = Boolean(query || address || authors.input || institutions.input
-    || authors.selected.length || institutions.selected.length || selectedCountries.length || yearFrom || yearTo || networkType !== 'citation');
+    || authors.selected.length || institutions.selected.length || selectedCountries.length || yearFrom || yearTo || networkType !== 'citation' || markovTime !== '1');
   const optionalCount = [
-    criteria.year_from, criteria.year_to,
+    criteria.year_from, criteria.year_to, markovTime !== '1',
     mode !== 'topic' && criteria.query,
     mode !== 'author' && criteria.author_ids,
     ...(mode === 'affiliation' ? [] : affiliationCriteria),
@@ -187,6 +190,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
             <legend className="sr-only">Filtros da pesquisa</legend>
             <p className="filter-instructions">As seleções no mesmo campo são alternativas (OR). Os campos preenchidos são combinados com AND.</p>
             <div className="search-filter-grid">
+              <div className="search-filter"><label htmlFor="markov-time">Tempo de Markov (Infomap)</label><input id="markov-time" type="number" min="0.01" max="100" step="any" value={markovTime} onChange={(event) => updateDraft({ markovTime: event.target.value })} /><small>Entre 0,01 e 100. Valores maiores tendem a produzir grupos maiores; menores, grupos menores. Padrão: 1.</small>{!validMarkov && <span role="alert">Informe um valor entre 0,01 e 100.</span>}</div>
               <div className="search-filter"><label htmlFor="year-from">Ano inicial</label><input id="year-from" type="number" min="1800" max="2100" value={yearFrom} onChange={(event) => updateDraft({ yearFrom: event.target.value })} /></div>
               <div className="search-filter"><label htmlFor="year-to">Ano final</label><input id="year-to" type="number" min="1800" max="2100" value={yearTo} onChange={(event) => updateDraft({ yearTo: event.target.value })} /></div>
               {!validYears && <p role="alert">Informe anos entre 1800 e 2100; o ano inicial não pode ser posterior ao final.</p>}

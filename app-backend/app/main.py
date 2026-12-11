@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal, cast
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -13,7 +13,7 @@ from .config import load_environment
 from .ml.apply_bardosova import apply_bardosova
 from .networks import ClusterRequest, NetworkData, graph_to_network, network_to_graph
 from .openalex import (
-    OpenAlexMeta, OpenAlexResponse, OpenAlexSuggestion, OpenAlexWork, SearchRequest,
+    OpenAlexMeta, OpenAlexResponse, OpenAlexSuggestion, OpenAlexWork, SearchRequest, WorkDetails, get_work_details,
     build_citation_network, iter_work_pages, suggest_entities,
 )
 from .openalex_limits import OpenAlexUsage, OpenAlexWait
@@ -51,7 +51,7 @@ def cluster_network(request: ClusterRequest) -> NetworkData:
             raise HTTPException(422, "A rede não possui nós conectados por arestas. Nenhuma rede foi gerada.")
         result = apply_bardosova(
             graph, weights=request.weights,
-            use_major_component=request.use_major_component,
+            use_major_component=request.use_major_component, markov_time=request.markov_time,
         )
     except (TypeError, ValueError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
@@ -61,6 +61,7 @@ def cluster_network(request: ClusterRequest) -> NetworkData:
             status_code=503,
             detail="O modelo está indisponível. Verifique os recursos NLTK no backend.",
         ) from error
+    result["markov_time"] = request.markov_time
     return graph_to_network(result)
 
 
@@ -106,7 +107,7 @@ async def search_events(search: SearchRequest, api_key: str) -> AsyncIterator[st
         works.clear()
         del papers
         yield progress_event("clustering", usage=usage)
-        result = await run_in_threadpool(cluster_network, ClusterRequest(network=network, weights="weight" if search.network_type == "similarity" else None))
+        result = await run_in_threadpool(cluster_network, ClusterRequest(network=network, weights="weight" if search.network_type == "similarity" else None, markov_time=search.markov_time))
         result.graph["plotted_papers"] = len(result.nodes)
         result.graph["disconnected_papers"] = len(network.nodes) - cast(int, network.graph["isolated_papers"]) - len(result.nodes)
         result.graph["cluster_count"] = len({node.model_extra["ClusterIndex"] for node in result.nodes if node.model_extra})
@@ -151,3 +152,11 @@ async def search_suggestions(
     if not api_key:
         raise HTTPException(503, "Configure OPENALEX_API_KEY no backend para buscar sugestões no OpenAlex.")
     return await suggest_entities(entity, query, api_key)
+
+
+@app.get("/api/works/{work_id}", tags=["Artigos"], response_model=WorkDetails)
+async def work_details(work_id: Annotated[str, Path(pattern=r"^W[0-9]+$", max_length=32)]) -> WorkDetails:
+    api_key = os.getenv("OPENALEX_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(503, "Configure OPENALEX_API_KEY no backend para consultar o artigo.")
+    return await get_work_details(work_id, api_key)
