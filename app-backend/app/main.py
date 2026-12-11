@@ -17,6 +17,7 @@ from .openalex import (
     build_citation_network, iter_work_pages, suggest_entities,
 )
 from .openalex_limits import OpenAlexUsage, OpenAlexWait
+from .similarity import MAX_SIMILARITY_PAPERS, build_similarity_network
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,8 @@ async def search_events(search: SearchRequest, api_key: str) -> AsyncIterator[st
             if page.usage is not None:
                 usage = page.usage
             expected = max(expected, page.meta.count)
+            if search.network_type == "similarity" and expected > MAX_SIMILARITY_PAPERS:
+                raise HTTPException(422, f"A rede de similaridade aceita até {MAX_SIMILARITY_PAPERS} artigos. Restrinja a busca com filtros.")
             for work in page.results:
                 works.setdefault(work.id, work)
             yield progress_event("collecting", len(works), max(expected, len(works)), usage=usage)
@@ -96,11 +99,14 @@ async def search_events(search: SearchRequest, api_key: str) -> AsyncIterator[st
             raise HTTPException(502, f"Coleta incompleta: {len(works)} de {expected} artigos. Nenhuma rede parcial foi gerada; tente novamente.")
         yield progress_event("building", usage=usage)
         papers = OpenAlexResponse(meta=OpenAlexMeta(count=len(works), next_cursor=None), results=list(works.values()))
-        network = await run_in_threadpool(build_citation_network, papers, search)
+        builder = build_similarity_network if search.network_type == "similarity" else build_citation_network
+        network = await run_in_threadpool(builder, papers, search)
+        if search.network_type == "similarity" and not network.links:
+            raise HTTPException(422, "Nenhuma conexão de similaridade foi encontrada. Tente outra consulta ou outros filtros; os artigos precisam ter resumo.")
         works.clear()
         del papers
         yield progress_event("clustering", usage=usage)
-        result = await run_in_threadpool(cluster_network, ClusterRequest(network=network))
+        result = await run_in_threadpool(cluster_network, ClusterRequest(network=network, weights="weight" if search.network_type == "similarity" else None))
         result.graph["plotted_papers"] = len(result.nodes)
         result.graph["disconnected_papers"] = len(network.nodes) - cast(int, network.graph["isolated_papers"]) - len(result.nodes)
         result.graph["cluster_count"] = len({node.model_extra["ClusterIndex"] for node in result.nodes if node.model_extra})

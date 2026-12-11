@@ -407,3 +407,23 @@ def test_cancel_wait_closes_client_without_retrying(monkeypatch):
 
     asyncio.run(cancel())
     assert calls == ["*"]
+
+
+def test_similarity_search_stream_and_year_filters(context, monkeypatch):
+    data = works_response()
+    for work in data["results"][:2]:
+        work["abstract_inverted_index"] = {"graph": [0], "network": [1], "learning": [2]}
+    def handler(request):
+        assert request.url.params["filter"] == "from_publication_date:2020-01-01,to_publication_date:2024-12-31"
+        assert "abstract_inverted_index" in request.url.params["select"]
+        return httpx.Response(200, json=data)
+    mock_openalex(monkeypatch, handler)
+    model = importlib.import_module("app.ml.apply_bardosova")
+    monkeypatch.setattr(model, "load_tokenizer_input", lambda: context)
+    stream = events(client.post("/api/networks/search", json={"query": "graph", "network_type": "similarity", "year_from": 2020, "year_to": 2024}))
+    assert stream[-1]["type"] == "network"
+    network = stream[-1]["network"]
+    assert network["directed"] is False
+    assert network["graph"]["relation"] == "similarity"
+    assert network["graph"]["missing_abstracts"] == 1
+    assert network["links"][0]["weight"] > 0.2

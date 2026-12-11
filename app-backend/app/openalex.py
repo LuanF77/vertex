@@ -36,6 +36,9 @@ class SearchRequest(BaseModel):
     institution_ids: list[InstitutionId] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
     country_codes: list[CountryCode] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
     address: str | None = Field(default=None, min_length=1, max_length=500)
+    network_type: Literal["citation", "similarity"] = "citation"
+    year_from: int | None = Field(default=None, ge=1800, le=2100)
+    year_to: int | None = Field(default=None, ge=1800, le=2100)
 
     @field_validator("address")
     @classmethod
@@ -50,7 +53,9 @@ class SearchRequest(BaseModel):
         for singular, plural in ((self.author_id, self.author_ids), (self.institution_id, self.institution_ids), (self.country_code, self.country_codes)):
             if singular and plural:
                 raise ValueError("Envie um valor ou uma lista para cada filtro.")
-        if not self.model_dump(exclude_none=True):
+        if self.year_from and self.year_to and self.year_from > self.year_to:
+            raise ValueError("O ano inicial deve ser anterior ou igual ao ano final.")
+        if not self.model_dump(exclude_none=True, exclude={"network_type", "year_from", "year_to"}):
             raise ValueError("Preencha pelo menos um critério de busca.")
         return self
 
@@ -77,6 +82,7 @@ class OpenAlexWork(BaseModel):
     cited_by_count: int = 0
     referenced_works: list[str] = Field(default_factory=list)
     primary_topic: OpenAlexTopic | None = None
+    abstract_inverted_index: dict[str, list[int]] | None = None
 
 
 class OpenAlexMeta(BaseModel):
@@ -146,6 +152,8 @@ async def iter_work_pages(search: SearchRequest, api_key: str) -> AsyncGenerator
     usage = OpenAlexUsage()
     retries = 0
     params: dict[str, str | int] = {"per_page": PAGE_SIZE, "select": SELECT_FIELDS}
+    if search.network_type == "similarity":
+        params["select"] = SELECT_FIELDS + ",abstract_inverted_index"
     if search.query:
         params["search.title_and_abstract"] = search.query
     filters = []
@@ -158,6 +166,10 @@ async def iter_work_pages(search: SearchRequest, api_key: str) -> AsyncGenerator
         if values:
             unique_values = dict.fromkeys(value.removeprefix("https://openalex.org/") for value in values)
             filters.append(f"{key}:{'|'.join(unique_values)}")
+    if search.year_from:
+        filters.append(f"from_publication_date:{search.year_from}-01-01")
+    if search.year_to:
+        filters.append(f"to_publication_date:{search.year_to}-12-31")
     if search.address:
         filters.append(f"raw_affiliation_strings.search:{search.address}")
     if filters:
@@ -237,7 +249,7 @@ def build_citation_network(response: OpenAlexResponse, search: SearchRequest) ->
         })
         for work in ordered
     ]
-    search_metadata = search.model_dump(mode="json", exclude_none=True, exclude={"query"})
+    search_metadata = search.model_dump(mode="json", exclude_none=True, exclude={"query", "network_type"})
     return NetworkData(
         directed=True,
         nodes=nodes,

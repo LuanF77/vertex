@@ -23,16 +23,19 @@ type SearchDraft = {
   institutions: EntityFieldValue;
   selectedCountries: string[];
   address: string;
+  networkType: 'citation' | 'similarity';
+  yearFrom: string;
+  yearTo: string;
 };
 
 const emptyDraft: SearchDraft = {
-  query: '', authors: { input: '', selected: [] }, institutions: { input: '', selected: [] }, selectedCountries: [], address: '',
+  query: '', authors: { input: '', selected: [] }, institutions: { input: '', selected: [] }, selectedCountries: [], address: '', networkType: 'citation', yearFrom: '', yearTo: '',
 };
 
 export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) {
   const [mode, setMode] = useState<SearchMode>('topic');
   const [drafts, setDrafts] = useState<Record<SearchMode, SearchDraft>>({ topic: emptyDraft, author: emptyDraft, affiliation: emptyDraft });
-  const { query, authors, institutions, selectedCountries, address } = drafts[mode];
+  const { query, authors, institutions, selectedCountries, address, networkType, yearFrom, yearTo } = drafts[mode];
 
   function updateDraft(changes: Partial<SearchDraft>) {
     setDrafts((current) => ({ ...current, [mode]: { ...current[mode], ...changes } }));
@@ -40,6 +43,9 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
 
   const criteria: SearchCriteria = {
     query: query.trim() || undefined,
+    network_type: networkType,
+    year_from: yearFrom ? Number(yearFrom) : undefined,
+    year_to: yearTo ? Number(yearTo) : undefined,
     author_ids: authors.selected.length ? authors.selected.map(({ id }) => id) : undefined,
     institution_ids: institutions.selected.length ? institutions.selected.map(({ id }) => id) : undefined,
     country_codes: selectedCountries.length ? selectedCountries : undefined,
@@ -50,10 +56,12 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
   const primaryFilled = mode === 'topic' ? Boolean(criteria.query)
     : mode === 'author' ? Boolean(criteria.author_ids)
     : affiliationCriteria.some(Boolean);
-  const canGenerate = !busy && !pendingSelection && primaryFilled;
+  const validYears = (!yearFrom || (Number(yearFrom) >= 1800 && Number(yearFrom) <= 2100)) && (!yearTo || (Number(yearTo) >= 1800 && Number(yearTo) <= 2100)) && (!yearFrom || !yearTo || Number(yearFrom) <= Number(yearTo));
+  const canGenerate = !busy && !pendingSelection && primaryFilled && validYears;
   const hasDraft = Boolean(query || address || authors.input || institutions.input
-    || authors.selected.length || institutions.selected.length || selectedCountries.length);
+    || authors.selected.length || institutions.selected.length || selectedCountries.length || yearFrom || yearTo || networkType !== 'citation');
   const optionalCount = [
+    criteria.year_from, criteria.year_to,
     mode !== 'topic' && criteria.query,
     mode !== 'author' && criteria.author_ids,
     ...(mode === 'affiliation' ? [] : affiliationCriteria),
@@ -120,7 +128,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
             selectedCountries.length > 1 ? `${selectedCountries.length} países` : countries.find(({ code }) => code === selectedCountries[0])?.name,
             criteria.address,
           ].filter(Boolean).join(' · ');
-          onGenerate(criteria, name);
+          onGenerate(criteria, `${networkType === 'similarity' ? 'Similaridade textual' : 'Citações'} · ${name}`);
         }}
       >
         <fieldset className="search-modes" disabled={busy}>
@@ -153,6 +161,14 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
             {affiliationFields}
           </fieldset>
         )}
+        <fieldset className="search-filter" disabled={busy}>
+          <label htmlFor="network-type">Tipo de rede</label>
+          <select id="network-type" value={networkType} onChange={(event) => updateDraft({ networkType: event.target.value as 'citation' | 'similarity' })}>
+            <option value="citation">Citações</option>
+            <option value="similarity">Similaridade textual</option>
+          </select>
+          {networkType === 'similarity' && <p>TF-IDF e cosseno de títulos e resumos · até 2.000 artigos · apenas artigos com resumo.</p>}
+        </fieldset>
         <div className="search-actions">
           <button className="generate-button" type="submit" disabled={!canGenerate}>
             <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
@@ -171,6 +187,9 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
             <legend className="sr-only">Filtros da pesquisa</legend>
             <p className="filter-instructions">As seleções no mesmo campo são alternativas (OR). Os campos preenchidos são combinados com AND.</p>
             <div className="search-filter-grid">
+              <div className="search-filter"><label htmlFor="year-from">Ano inicial</label><input id="year-from" type="number" min="1800" max="2100" value={yearFrom} onChange={(event) => updateDraft({ yearFrom: event.target.value })} /></div>
+              <div className="search-filter"><label htmlFor="year-to">Ano final</label><input id="year-to" type="number" min="1800" max="2100" value={yearTo} onChange={(event) => updateDraft({ yearTo: event.target.value })} /></div>
+              {!validYears && <p role="alert">Informe anos entre 1800 e 2100; o ano inicial não pode ser posterior ao final.</p>}
               {mode !== 'topic' && (
                 <div className="search-filter">
                   <label htmlFor="network-query">Tópico (títulos e resumos)</label>
@@ -185,7 +204,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
       </form>
       <div className="search-options">
         <p id="search-notice" className="search-feedback" role="status">
-          {pendingSelection ? 'Selecione uma sugestão de autor ou instituição para gerar a rede.' : 'OpenAlex · todos os artigos encontrados pela consulta, sem corte de quantidade.'}
+          {pendingSelection ? 'Selecione uma sugestão de autor ou instituição para gerar a rede.' : networkType === 'similarity' ? 'OpenAlex · a consulta completa deve ter até 2.000 artigos.' : 'OpenAlex · todos os artigos encontrados pela consulta, sem corte de quantidade.'}
         </p>
       </div>
       <details className="query-help" id="query-help">

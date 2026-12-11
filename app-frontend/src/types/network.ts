@@ -14,6 +14,9 @@ export type SearchSummary = {
 
 export type SearchCriteria = {
   query?: string;
+  network_type?: 'citation' | 'similarity';
+  year_from?: number;
+  year_to?: number;
   author_ids?: string[];
   institution_ids?: string[];
   country_codes?: string[];
