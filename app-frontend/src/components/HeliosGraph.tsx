@@ -95,13 +95,15 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
     const controller = new AbortController();
     setArticleLoading(true);
     setArticleError('');
-    fetch(`/api/works/${workId}`, { signal: controller.signal })
+    const collection=source.kind==='file'?source.collection:undefined;
+    const endpoint=collection?`/api/collections/${collection}/works/${workId}`:`/api/works/${workId}`;
+    fetch(endpoint, { signal: controller.signal,headers:collection?{'X-Vertex-Session':localStorage.getItem('vh.session')||''}:{} })
       .then(async (response) => {
         if (!response.ok) throw new Error('Não foi possível consultar os detalhes no OpenAlex.');
         return response.json() as Promise<{ title?: string | null; doi?: string | null; abstract?: string | null; landing_page_url?: string | null }>;
       })
       .then((details) => setArticle((current) => current?.id === article.id ? { ...current, title: details.title || current.title, doi: details.doi || current.doi, abstract: details.abstract || current.abstract, landingPage: details.landing_page_url || current.landingPage } : current))
-      .catch(() => { if (!controller.signal.aborted) setArticleError('Não foi possível consultar o OpenAlex. Exibindo os dados disponíveis na rede.'); })
+      .catch(() => { if (!controller.signal.aborted) setArticleError('Não foi possível obter os detalhes. Exibindo os dados disponíveis na rede.'); })
       .finally(() => { if (!controller.signal.aborted) setArticleLoading(false); });
     return () => controller.abort();
   }, [article?.id]);
@@ -168,7 +170,7 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
           return;
         }
         try {
-          retainLargestConnectedComponent(network);
+          retainLargestConnectedComponent(network,source.kind==='file'?source.mode:'giant');
         } catch (error) {
           network.dispose();
           throw error;
@@ -267,8 +269,8 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
         );
         colorMappingFor.current = (attribute) => getNodeColorMapping(network, attribute, palette);
         const attributes = getNodeAttributes(network);
-        const initialAttribute = (source.kind === 'cluster' || source.kind === 'search') && attributes.includes('ClusterName') ? 'ClusterName' : '$index';
-        const mapping = colorMappingFor.current(initialAttribute);
+        let initialAttribute = attributes.includes('ClusterName') ? 'ClusterName' : '$index';
+        let mapping; try {mapping = colorMappingFor.current(initialAttribute)} catch {initialAttribute=attributes.includes('ClusterIndex')?'ClusterIndex':'$index';mapping=colorMappingFor.current(initialAttribute)}
         setNodeAttributes(attributes);
         setNodeAttribute(initialAttribute);
         setNodeColors(mapping);
@@ -312,7 +314,7 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
         aria-describedby="network-description"
       />
       <p id="network-description" className="sr-only">
-        {source.kind === 'search' ? 'Rede de artigos do OpenAlex conectados por citações e agrupados pelo modelo.' : source.kind === 'cluster' ? 'Rede clusterizada recebida pela API.' : source.kind === 'file' ? 'Rede importada do arquivo selecionado.' : 'Exemplo oficial de rede small-world.'} Os nós têm tamanho uniforme. Arraste para girar a rede em três dimensões,
+        {source.kind === 'search' ? 'Rede de artigos do OpenAlex conectados e agrupados pelo modelo.' : source.kind === 'cluster' ? 'Rede clusterizada recebida pela API.' : source.kind === 'file' ? 'Rede importada do arquivo selecionado.' : 'Exemplo oficial de rede small-world.'} Os nós têm tamanho uniforme. Arraste para girar a rede em três dimensões,
         use Shift e arraste para deslocar, e use a roda do mouse ou dois dedos para ampliar. Clique em um nó para ver os detalhes do artigo.
       </p>
       {ready && !article && <p className="article-hint">Clique em um artigo para ver os detalhes.</p>}

@@ -44,7 +44,7 @@ export type SearchProgress = {
 
 export type NetworkSource =
   | { kind: 'demo' }
-  | { kind: 'file'; file: File }
+  | { kind: 'file'; file: File; mode?: string; collection?:string }
   | { kind: 'search'; criteria: SearchCriteria; name: string }
   | { kind: 'cluster'; network: object; name: string; markovTime: number };
 

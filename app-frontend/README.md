@@ -1,3 +1,5 @@
+> O fluxo original continua como busca rápida. Veja o [guia de coleta persistente e similaridade](../VH.md).
+
 # App Frontend — Vertex 1.0.0
 
 Primeira versão do frontend aprovada pelo usuário. Implementada em React, TypeScript, Vite e CSS comum, com identidade visual azul e background espacial. O desenvolvimento continua em camadas, com revisão do usuário antes de avançar.

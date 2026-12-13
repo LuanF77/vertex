@@ -24,9 +24,10 @@ ENV PATH="/app/.venv/bin:$PATH" \
     HF_HOME=/tmp/vertex-huggingface
 WORKDIR /app
 COPY --from=build /app/.venv ./.venv
-COPY --from=build /app/.nltk_data ./.nltk_data
+COPY --from=build --chown=10001:10001 /app/.nltk_data ./.nltk_data
 COPY app-backend/app ./app
 
+RUN chmod -R go-w /app/.nltk_data && mkdir /app/collections && chown 10001:10001 /app/collections
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

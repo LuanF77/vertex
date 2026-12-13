@@ -187,14 +187,14 @@ def parse_work_page(response: httpx.Response) -> OpenAlexResponse:
         raise HTTPException(502, "O OpenAlex retornou dados incompatíveis. Tente novamente.") from error
 
 
-async def iter_work_pages(search: SearchRequest, api_key: str) -> AsyncGenerator[OpenAlexResponse | OpenAlexWait, None]:
+async def iter_work_pages(search: SearchRequest, api_key: str, *, start="*", abstracts=False) -> AsyncGenerator[OpenAlexResponse | OpenAlexWait, None]:
     """Percorre todos os cursores; PAGE_SIZE é o lote da API, não um limite total."""
-    cursor: str | None = "*"
+    cursor: str | None = start
     seen_cursors: set[str] = set()
     usage = OpenAlexUsage()
     retries = 0
     params: dict[str, str | int] = {"per_page": PAGE_SIZE, "select": SELECT_FIELDS}
-    if search.network_type == "similarity":
+    if abstracts or search.network_type == "similarity":
         params["select"] = SELECT_FIELDS + ",abstract_inverted_index"
     if search.query:
         params["search.title_and_abstract"] = search.query

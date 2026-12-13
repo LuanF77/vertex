@@ -1,3 +1,5 @@
+> O fluxo original continua como busca rápida. Veja o [guia de coleta persistente e similaridade](../VH.md).
+
 # App Backend
 
 Base da API do Vertex em Python 3.12 e FastAPI.
@@ -169,7 +171,7 @@ O servidor de publicação deve permitir respostas longas em streaming e desativ
 A paginação por cursor após a primeira página exige uma chave do OpenAlex. Há uma chave gratuita e franquia diária; possuir a chave não implica contratar um plano pago. Configure `OPENALEX_API_KEY` em `app-backend/.env`:
 
 ```dotenv
-OPENALEX_API_KEY=sua-chave
+OPENALEX_API_KEY=
 ```
 
 O backend carrega o arquivo ao iniciar, independentemente do diretório do terminal. Também aceita `.env` na raiz do projeto como alternativa. A prioridade é: variáveis já definidas no processo, `app-backend/.env` e `.env` da raiz. Reinicie o backend após alterar o arquivo. O carregamento não ocorre ao importar os módulos nem durante os testes, que substituem o leitor por uma função controlada.
