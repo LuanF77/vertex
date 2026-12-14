@@ -11,3 +11,10 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+**/collections/
+**/*.sqlite*
+**/*.jsonl
+**/.env.local
+
+.ruff_cache/

@@ -175,7 +175,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
             <option value="citation">Citações</option>
             <option value="similarity">Similaridade textual</option>
           </select>
-          {networkType === 'similarity' && <><label htmlFor="similarity-method">Método de similaridade</label><select id="similarity-method" value={similarityMethod} onChange={(event) => updateDraft({ similarityMethod: event.target.value as 'tfidf' | 'specter' })}><option value="tfidf">TF-IDF (textual)</option><option value="specter">SPECTER (semântica, instalação adicional)</option></select><p>Até 2.000 artigos; apenas artigos com resumo. SPECTER requer instalação adicional e download do modelo.</p></>}
+          {networkType === 'similarity' && <><label htmlFor="similarity-method">Método de similaridade</label><select id="similarity-method" value={similarityMethod} onChange={(event) => updateDraft({ similarityMethod: event.target.value as 'tfidf' | 'specter' })}><option value="tfidf">TF-IDF (textual)</option><option value="specter">SPECTER (semântica, instalação adicional)</option></select><p>Apenas artigos com resumo geram conexões. SPECTER requer instalação adicional e download do modelo.</p></>}
         </fieldset>
         <div className="search-actions">
           <button className="generate-button" type="submit" disabled={!canGenerate}>
@@ -213,7 +213,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
       </form>
       <div className="search-options">
         <p id="search-notice" className="search-feedback" role="status">
-          {mode === 'citing' && !pendingSelection ? 'Busca artigos que citam trabalhos do pesquisador, incluindo possíveis autocitações. Tópico, ano e afiliação filtram os artigos citantes; a coleta pode ser demorada e consumir créditos.' : pendingSelection ? 'Selecione uma sugestão de autor ou instituição para gerar a rede.' : networkType === 'similarity' ? 'OpenAlex · a consulta completa deve ter até 2.000 artigos.' : 'OpenAlex · todos os artigos encontrados pela consulta, sem corte de quantidade.'}
+          {mode === 'citing' && !pendingSelection ? 'Busca artigos que citam trabalhos do pesquisador, incluindo possíveis autocitações. Tópico, ano e afiliação filtram os artigos citantes; a coleta pode ser demorada e consumir créditos.' : pendingSelection ? 'Selecione uma sugestão de autor ou instituição para gerar a rede.' : networkType === 'similarity' ? 'OpenAlex · similaridade em blocos disponível na coleta persistente.' : 'OpenAlex · todos os artigos encontrados pela consulta, sem corte de quantidade.'}
         </p>
       </div>
       <details className="query-help" id="query-help">

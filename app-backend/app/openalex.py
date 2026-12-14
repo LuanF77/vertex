@@ -189,16 +189,19 @@ def parse_work_page(response: httpx.Response) -> OpenAlexResponse:
 
 
 async def iter_work_pages(
-    search: SearchRequest, api_key: str, *, cited_work_ids: list[str] | None = None,
-    usage: OpenAlexUsage | None = None,
+    search: SearchRequest, api_key: str, *, start: str = "*", abstracts: bool = False,
+    cited_work_ids: list[str] | None = None, usage: OpenAlexUsage | None = None,
 ) -> AsyncGenerator[OpenAlexResponse | OpenAlexWait, None]:
     """Percorre todos os cursores; PAGE_SIZE é o lote da API, não um limite total."""
-    cursor: str | None = "*"
+    if search.cited_author_id:
+        raise ValueError("A busca de citantes exige coletar os trabalhos do pesquisador antes de consultar as citações.")
+    cursor: str | None = start
     seen_cursors: set[str] = set()
     if usage is None:
         usage = OpenAlexUsage()
     retries = 0
     params: dict[str, str | int] = {"per_page": PAGE_SIZE, "select": SELECT_FIELDS}
+
     if search.query:
         params["search.title_and_abstract"] = search.query
     filters = []

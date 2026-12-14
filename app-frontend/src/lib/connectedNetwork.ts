@@ -1,6 +1,7 @@
 import type HeliosNetwork from 'helios-network';
 
-export function retainLargestConnectedComponent(network: HeliosNetwork) {
+export function retainLargestConnectedComponent(network: HeliosNetwork, mode = 'giant') {
+  if(mode==='all')return;
   const isolated = network.withBufferAccess(() => {
     const connected = new Uint8Array(network.nodeCapacity);
     const edges = network.edgesView;
@@ -15,6 +16,7 @@ export function retainLargestConnectedComponent(network: HeliosNetwork) {
     throw new Error('A rede não possui nós conectados por arestas.');
   }
   if (isolated.length) network.removeNodes(isolated);
+  if(mode==='connected') return;
 
   // Weak connectivity preserves citation targets with no outgoing edges.
   const { nodeIndices, valuesByNode, componentCount } = network.measureConnectedComponents({ mode: 'weak' });

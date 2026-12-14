@@ -12,7 +12,7 @@ Este pacote inicia o frontend e o backend usando imagens prontas do GitHub Conta
 
 Coloque `docker-compose.yaml`, `.env.example` e este README na mesma pasta. Copie `.env.example` para `.env` usando o explorador de arquivos. No `.env`, configure:
 
-- `VERTEX_REGISTRY_IMAGE`: prefixo publicado, já preenchido como `ghcr.io/luanf77/vertex`.
+- `VERTEX_REGISTRY_IMAGE`: prefixo publicado, já preenchido como `ghcr.io/seu-usuario/seu-repositorio`.
 - `VERTEX_VERSION`: versão publicada; inicialmente `0.1.0`.
 - `OPENALEX_API_KEY`: chave da conta que fará as consultas. Preencha-a apenas neste computador e não compartilhe o arquivo.
 - `VERTEX_PORT`: porta local, inicialmente `8080`.

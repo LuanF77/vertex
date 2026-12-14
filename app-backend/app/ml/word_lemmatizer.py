@@ -86,7 +86,7 @@ def tokenize_string(
     text: str | None,
     maximum_token_size: int,
     tokenizer_input: TokenizerContext,
-    remove_stop_words: bool = True,
+    remove_stop_words: bool = True, lemmatize: bool = True,
 ) -> list[set[str]]:
     """Retorna conjuntos de unigramas, bigramas etc., como no modelo original."""
     if (
@@ -112,7 +112,8 @@ def tokenize_string(
                 continue
             pos = get_wordnet_pos(tag)
             lemmatizer = tokenizer_input["lematizer"]
-            word = lemmatizer.lemmatize(word, pos) if pos else lemmatizer.lemmatize(word)
+            if lemmatize:
+                word = lemmatizer.lemmatize(word, pos) if pos else lemmatizer.lemmatize(word)
             if not word or word in tokenizer_input["ignoreSet"]:
                 continue
             if remove_stop_words and word in tokenizer_input["stopSet"]:

@@ -5,6 +5,7 @@ from collections.abc import Sequence
 import logging
 import math
 from string import ascii_uppercase
+from typing import Literal
 
 import igraph as ig
 from infomap import Infomap, Options
@@ -25,6 +26,7 @@ def infomap_apply(
     seed: int = 123,
     num_trials: int = 100,
     markov_time: float = 1.0,
+    flow: Literal["directed","undirected"]="undirected",
 ) -> list[list[str]]:
     """Retorna as comunidades por nível, na ordem dos vértices do igraph.
 
@@ -46,7 +48,7 @@ def infomap_apply(
     if network.vcount() == 0:
         return []
 
-    edges = []
+    has_edges = False
     for edge in network.es:
         raw_weight = edge[weights] if weights is not None else 1.0
         try:
@@ -59,9 +61,9 @@ def infomap_apply(
                 "use um número finito e não negativo."
             )
         if weight > 0:
-            edges.append((edge.source, edge.target, weight))
+            has_edges = True
 
-    if not edges:
+    if not has_edges:
         return [[str(index + 1) for index in range(network.vcount())]]
 
     detector = Infomap(
@@ -69,14 +71,16 @@ def infomap_apply(
             seed=seed,
             num_trials=num_trials,
             markov_time=markov_time,
-            flow_model="undirected",
+            flow_model=flow,
             silent=True,
         )
     )
     for index in range(network.vcount()):
         detector.add_node(index)
-    for source, target, weight in edges:
-        detector.add_link(source, target, weight)
+    for edge in network.es:
+        weight = float(edge[weights]) if weights else 1.0
+        if weight > 0:
+            detector.add_link(edge.source, edge.target, weight)
 
     modules = detector.run().multilevel_modules()
     if set(modules) != set(range(network.vcount())):

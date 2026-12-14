@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from .analysis import AnalysisRequest, analyze_network
+from .collections_api import router as collections_router
 from .config import load_environment
 from .ml.apply_bardosova import apply_bardosova
 from .networks import ClusterRequest, NetworkData, graph_to_network, network_to_graph
@@ -37,6 +38,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+app.include_router(collections_router)
 
 @app.get("/health", tags=["Sistema"])
 def health() -> dict[str, str]:
