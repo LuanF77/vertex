@@ -54,7 +54,7 @@ export default function App() {
         <NetworkSearch
           busy={status === "loading"}
           onGenerate={(criteria, name) => {
-            if (criteria.cited_author_id) {
+            if (criteria.cited_author_id || criteria.cited_author_ids?.length) {
               loadNetwork({ kind: "search", criteria, name });
             } else {
               prepare(criteria);

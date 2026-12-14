@@ -32,6 +32,7 @@ class SearchRequest(BaseModel):
     query: str | None = Field(default=None, min_length=1, max_length=500)
     author_id: AuthorId | None = None
     cited_author_id: AuthorId | None = None
+    cited_author_ids: list[AuthorId] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
     institution_id: InstitutionId | None = None
     country_code: CountryCode | None = None
     author_ids: list[AuthorId] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
@@ -54,7 +55,7 @@ class SearchRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_criteria(self) -> Self:
-        for singular, plural in ((self.author_id, self.author_ids), (self.institution_id, self.institution_ids), (self.country_code, self.country_codes)):
+        for singular, plural in ((self.author_id, self.author_ids), (self.cited_author_id, self.cited_author_ids), (self.institution_id, self.institution_ids), (self.country_code, self.country_codes)):
             if singular and plural:
                 raise ValueError("Envie um valor ou uma lista para cada filtro.")
         if self.year_from and self.year_to and self.year_from > self.year_to:
@@ -193,7 +194,7 @@ async def iter_work_pages(
     cited_work_ids: list[str] | None = None, usage: OpenAlexUsage | None = None,
 ) -> AsyncGenerator[OpenAlexResponse | OpenAlexWait, None]:
     """Percorre todos os cursores; PAGE_SIZE é o lote da API, não um limite total."""
-    if search.cited_author_id:
+    if search.cited_author_id or search.cited_author_ids:
         raise ValueError("A busca de citantes exige coletar os trabalhos do pesquisador antes de consultar as citações.")
     cursor: str | None = start
     seen_cursors: set[str] = set()
@@ -312,7 +313,7 @@ def build_citation_network(response: OpenAlexResponse, search: SearchRequest) ->
         graph={
             "source": "OpenAlex",
             **({"query": search.query} if search.query is not None else {}),
-            "search_scope": "citing_author" if search.cited_author_id else "title_and_abstract" if search.query else "authorships",
+            "search_scope": "citing_author" if search.cited_author_id or search.cited_author_ids else "title_and_abstract" if search.query else "authorships",
             **({"search_filters": search_metadata} if search_metadata else {}),
             "relation": "citation",
             "total_results": response.meta.count,

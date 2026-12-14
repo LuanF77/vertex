@@ -184,3 +184,12 @@ def test_citing_author_is_not_silently_misinterpreted_by_persistent_collections(
         create = client.post('/api/collections', json={'search': search, 'settings': {}})
         assert create.status_code == 422
         assert 'busca de citantes' in create.json()['detail']
+
+
+def test_persistent_collections_reject_multiple_cited_authors(tmp_path, monkeypatch):
+    monkeypatch.setenv('VH_DATA', str(tmp_path))
+    headers = {'X-Vertex-Session': 'a' * 64, 'X-OpenAlex-Key': 'example'}
+    with TestClient(app, headers=headers) as client:
+        search = {'cited_author_ids': ['A123', 'A456']}
+        assert client.post('/api/collections/estimate', json=search).status_code == 422
+        assert client.post('/api/collections', json={'search':search,'settings':{}}).status_code == 422

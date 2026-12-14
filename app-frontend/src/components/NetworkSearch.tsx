@@ -52,7 +52,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
     year_from: yearFrom ? Number(yearFrom) : undefined,
     year_to: yearTo ? Number(yearTo) : undefined,
     author_ids: mode !== 'citing' && authors.selected.length ? authors.selected.map(({ id }) => id) : undefined,
-    cited_author_id: mode === 'citing' ? authors.selected[0]?.id : undefined,
+    cited_author_ids: mode === 'citing' && authors.selected.length ? authors.selected.map(({ id }) => id) : undefined,
     institution_ids: institutions.selected.length ? institutions.selected.map(({ id }) => id) : undefined,
     country_codes: selectedCountries.length ? selectedCountries : undefined,
     address: address.trim() || undefined,
@@ -61,7 +61,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
   const affiliationCriteria = [criteria.institution_ids, criteria.country_codes, criteria.address];
   const primaryFilled = mode === 'topic' ? Boolean(criteria.query)
     : mode === 'author' ? Boolean(criteria.author_ids)
-    : mode === 'citing' ? Boolean(criteria.cited_author_id)
+    : mode === 'citing' ? Boolean(criteria.cited_author_ids)
     : affiliationCriteria.some(Boolean);
   const validYears = (!yearFrom || (Number(yearFrom) >= 1800 && Number(yearFrom) <= 2100)) && (!yearTo || (Number(yearTo) >= 1800 && Number(yearTo) <= 2100)) && (!yearFrom || !yearTo || Number(yearFrom) <= Number(yearTo));
   const validMarkov = markovTime.trim() !== '' && Number.isFinite(Number(markovTime)) && Number(markovTime) >= 0.01 && Number(markovTime) <= 100;
@@ -82,7 +82,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
       value={query} onChange={(event) => updateDraft({ query: event.target.value })} />
   );
   const authorField = (
-    <SearchEntityField entity="authors" label={mode === 'citing' ? 'Pesquisador citado' : 'Autor'} placeholder="Nome ou ORCID" value={authors} maxSelections={mode === 'citing' ? 1 : MAX_FILTER_VALUES}
+    <SearchEntityField entity="authors" label={mode === 'citing' ? 'Pesquisadores citados' : 'Autor'} placeholder="Nome ou ORCID" value={authors}
       onChange={(value) => updateDraft({ authors: value })} />
   );
   const affiliationFields = (
@@ -213,7 +213,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
       </form>
       <div className="search-options">
         <p id="search-notice" className="search-feedback" role="status">
-          {mode === 'citing' && !pendingSelection ? 'Busca artigos que citam trabalhos do pesquisador, incluindo possíveis autocitações. Tópico, ano e afiliação filtram os artigos citantes; a coleta pode ser demorada e consumir créditos.' : pendingSelection ? 'Selecione uma sugestão de autor ou instituição para gerar a rede.' : networkType === 'similarity' ? 'OpenAlex · similaridade em blocos disponível na coleta persistente.' : 'OpenAlex · todos os artigos encontrados pela consulta, sem corte de quantidade.'}
+          {mode === 'citing' && !pendingSelection ? 'Busca artigos que citam qualquer pesquisador selecionado, incluindo possíveis autocitações. Confirme se as correspondências são da pessoa desejada. Tópico, ano e afiliação filtram os artigos citantes; a coleta pode ser demorada e consumir créditos.' : pendingSelection ? 'Selecione uma sugestão de autor ou instituição para gerar a rede.' : networkType === 'similarity' ? 'OpenAlex · similaridade em blocos disponível na coleta persistente.' : 'OpenAlex · todos os artigos encontrados pela consulta, sem corte de quantidade.'}
         </p>
       </div>
       <details className="query-help" id="query-help">

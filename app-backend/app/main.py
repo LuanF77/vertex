@@ -88,11 +88,12 @@ async def search_events(search: SearchRequest, api_key: str) -> AsyncIterator[st
     source_work_count = 0
     usage = OpenAlexUsage()
     try:
-        if search.cited_author_id:
+        if search.cited_author_id or search.cited_author_ids:
             yield progress_event("collecting_author", 0)
             source_works: dict[str, OpenAlexWork] = {}
             source_expected = 0
-            author_search = SearchRequest(author_id=search.cited_author_id)
+            cited_authors = search.cited_author_ids or ([search.cited_author_id] if search.cited_author_id else [])
+            author_search = SearchRequest(author_ids=cited_authors)
             async for page in iter_work_pages(author_search, api_key, usage=usage):
                 if isinstance(page, OpenAlexWait):
                     yield progress_event("waiting", len(source_works), source_expected or None, usage=usage, wait=page)
@@ -107,7 +108,7 @@ async def search_events(search: SearchRequest, api_key: str) -> AsyncIterator[st
                 raise HTTPException(404, "Nenhum trabalho do pesquisador foi encontrado no OpenAlex.")
             source_work_count = len(source_works)
             source_ids = [work_id.rsplit("/", 1)[-1] for work_id in source_works]
-            citing_search = search.model_copy(update={"cited_author_id": None})
+            citing_search = search.model_copy(update={"cited_author_id": None, "cited_author_ids": None})
             yield progress_event("collecting_citers", 0, usage=usage)
             for offset in range(0, len(source_ids), 100):
                 batch_ids = source_ids[offset:offset + 100]
@@ -150,7 +151,7 @@ async def search_events(search: SearchRequest, api_key: str) -> AsyncIterator[st
         network = await run_in_threadpool(builder, papers, search)
         if search.network_type == "similarity" and not network.links:
             raise HTTPException(422, "Nenhuma conexão de similaridade foi encontrada. Tente outra consulta ou outros filtros; os artigos precisam ter resumo.")
-        if search.cited_author_id:
+        if search.cited_author_id or search.cited_author_ids:
             network.graph["cited_author_work_count"] = source_work_count
         works.clear()
         del papers

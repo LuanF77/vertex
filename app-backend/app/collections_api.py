@@ -331,7 +331,7 @@ async def usage(k: Key = None):
 
 @router.post("/collections/estimate")
 async def estimate(search: SearchRequest, k: Key = None):
-    if search.cited_author_id:
+    if search.cited_author_id or search.cited_author_ids:
         raise HTTPException(422, "A coleta persistente de artigos citantes ainda não está disponível; use a busca de citantes na tela principal.")
     async for page in iter_work_pages(search, personal_key(k)):
         if isinstance(page, OpenAlexWait):
@@ -357,7 +357,7 @@ def history(root: Root):
 
 @router.post("/collections")
 def create(root: Root, search: SearchRequest, settings: Settings, k: Key = None):
-    if search.cited_author_id:
+    if search.cited_author_id or search.cited_author_ids:
         raise HTTPException(422, "A coleta persistente de artigos citantes ainda não está disponível; use a busca de citantes na tela principal.")
     api = key(k)
     if search.network_type == "similarity" and search.similarity_method == "specter":

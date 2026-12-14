@@ -536,3 +536,34 @@ def test_citing_author_can_build_similarity_network(context, monkeypatch):
     assert result['graph']['cited_author_work_count'] == 1
     assert result['graph']['total_results'] == 2
     assert result['links'][0]['weight'] > 0.9
+
+
+def test_multiple_cited_authors_use_union_and_deduplicate_works(context, monkeypatch):
+    requests = []
+    def handler(request):
+        filters = request.url.params['filter']
+        requests.append(filters)
+        if filters == 'authorships.author.id:A123|A456':
+            return httpx.Response(200, json={'meta': {'count': 2, 'next_cursor': None}, 'results': [
+                {'id': 'https://openalex.org/W1'}, {'id': 'https://openalex.org/W2'}, {'id': 'https://openalex.org/W2'},
+            ]})
+        assert filters == 'cites:W1|W2'
+        works = [{'id':'https://openalex.org/W3', 'title':'Graph networks', 'referenced_works':['https://openalex.org/W4']},
+                 {'id':'https://openalex.org/W4', 'title':'Graph models', 'referenced_works':['https://openalex.org/W3']}]
+        return httpx.Response(200, json={'meta': {'count': 2, 'next_cursor': None}, 'results':works})
+    mock_openalex(monkeypatch, handler)
+    model = importlib.import_module('app.ml.apply_bardosova')
+    monkeypatch.setattr(model, 'load_tokenizer_input', lambda: context)
+    stream = events(client.post('/api/networks/search', json={'cited_author_ids':['A123','https://openalex.org/A456','A123']}))
+    result = stream[-1]['network']
+    assert requests == ['authorships.author.id:A123|A456', 'cites:W1|W2']
+    assert result['graph']['search_scope'] == 'citing_author'
+    assert result['graph']['cited_author_work_count'] == 2
+    assert result['graph']['total_results'] == 2
+    assert result['graph']['search_filters']['cited_author_ids'] == ['A123', 'https://openalex.org/A456', 'A123']
+
+
+def test_multiple_cited_author_validation():
+    for body in ({'cited_author_ids':[]}, {'cited_author_ids':['A123', 'I456']},
+                 {'cited_author_id':'A123','cited_author_ids':['A456']}, {'cited_author_ids':['A1'] * 101}):
+        assert client.post('/api/networks/search', json=body).status_code == 422
