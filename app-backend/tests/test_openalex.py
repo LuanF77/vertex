@@ -459,3 +459,80 @@ def test_network_preserves_author_and_institution_names():
     assert result.nodes[0].model_extra is not None
     assert result.nodes[0].model_extra['authors'] == 'Maria Silva; João'
     assert result.nodes[0].model_extra['institutions'] == 'Universidade A'
+
+
+def test_citation_network_contains_abstract_if_available():
+    data = works_response()
+    data['results'][0]['abstract_inverted_index'] = {'world': [1], 'hello': [0]}
+    result = openalex.build_citation_network(openalex.OpenAlexResponse.model_validate(data), openalex.SearchRequest(query='graph'))
+    assert result.nodes[0].model_extra is not None
+    assert result.nodes[0].model_extra['abstract'] == 'hello world'
+    assert result.nodes[1].model_extra is not None
+    assert result.nodes[1].model_extra['abstract'] is None
+
+
+def test_citing_author_collects_batches_deduplicates_and_applies_citing_filters(context, monkeypatch):
+    requests = []
+    def handler(request):
+        params = request.url.params
+        filters = params['filter']
+        requests.append((filters, params['cursor']))
+        if filters == 'authorships.author.id:A123':
+            start = 0 if params['cursor'] == '*' else 100
+            end = min(start + 100, 101)
+            return httpx.Response(200, headers={'X-RateLimit-Credits-Used':'1'}, json={
+                'meta': {'count': 101, 'next_cursor': 'next' if end < 101 else None},
+                'results': [{'id': f'https://openalex.org/W{i}'} for i in range(start, end)]})
+        assert filters.startswith('from_publication_date:2020-01-01,to_publication_date:2024-12-31,cites:')
+        assert params.get('search.title_and_abstract') == 'graph'
+        batch = filters.split('cites:')[1].split('|')
+        if len(batch) == 100:
+            works = [{'id':'https://openalex.org/W301','title':'Graph one','referenced_works':['https://openalex.org/W302']}, {'id':'https://openalex.org/W302','title':'Graph two','referenced_works':['https://openalex.org/W301']}]
+        else:
+            assert batch == ['W100']
+            works = [{'id':'https://openalex.org/W302','title':'Graph two','referenced_works':['https://openalex.org/W301']}, {'id':'https://openalex.org/W303','title':'Isolated'}]
+        return httpx.Response(200, headers={'X-RateLimit-Credits-Used':'1'}, json={'meta': {'count':2,'next_cursor':None}, 'results':works})
+    mock_openalex(monkeypatch, handler)
+    model = importlib.import_module('app.ml.apply_bardosova')
+    monkeypatch.setattr(model, 'load_tokenizer_input', lambda: context)
+    stream = events(client.post('/api/networks/search', json={'cited_author_id':'A123','query':'graph','year_from':2020,'year_to':2024}))
+    assert len(requests) == 4
+    assert any(e.get('stage') == 'collecting_author' for e in stream)
+    assert any(e.get('stage') == 'collecting_citers' and e['completed'] == 3 for e in stream)
+    result = stream[-1]['network']
+    assert result['graph']['search_scope'] == 'citing_author'
+    assert result['graph']['cited_author_work_count'] == 101
+    assert result['graph']['total_results'] == 3
+    assert result['graph']['isolated_papers'] == 1
+    assert result['graph']['openalex_usage']['requests'] == 4
+    assert result['graph']['openalex_usage']['credits'] == 4
+    assert len(result['nodes']) == 2
+
+
+def test_citing_author_incomplete_batch_fails_without_partial_result(monkeypatch):
+    def handler(request):
+        if request.url.params['filter'] == 'authorships.author.id:A123':
+            return httpx.Response(200, json={'meta': {'count': 1, 'next_cursor': None}, 'results': [{'id':'https://openalex.org/W1'}]})
+        return httpx.Response(200, json={'meta': {'count': 2, 'next_cursor': None}, 'results': [{'id':'https://openalex.org/W2'}]})
+    mock_openalex(monkeypatch, handler)
+    stream = events(client.post('/api/networks/search', json={'cited_author_id':'A123'}))
+    assert stream[-1]['status'] == 502
+    assert not any(event['type'] == 'network' for event in stream)
+
+
+def test_citing_author_can_build_similarity_network(context, monkeypatch):
+    def handler(request):
+        if request.url.params['filter'] == 'authorships.author.id:A123':
+            return httpx.Response(200, json={'meta': {'count': 1, 'next_cursor': None}, 'results': [{'id':'https://openalex.org/W1'}]})
+        assert request.url.params['filter'] == 'cites:W1'
+        works = [{'id':f'https://openalex.org/W{i}', 'title':'Graph networks', 'abstract_inverted_index':{'graph':[0], 'networks':[1]}} for i in (2, 3)]
+        return httpx.Response(200, json={'meta': {'count': 2, 'next_cursor': None}, 'results': works})
+    mock_openalex(monkeypatch, handler)
+    model = importlib.import_module('app.ml.apply_bardosova')
+    monkeypatch.setattr(model, 'load_tokenizer_input', lambda: context)
+    stream = events(client.post('/api/networks/search', json={'cited_author_id':'A123', 'network_type':'similarity'}))
+    result = stream[-1]['network']
+    assert result['graph']['relation'] == 'similarity'
+    assert result['graph']['cited_author_work_count'] == 1
+    assert result['graph']['total_results'] == 2
+    assert result['links'][0]['weight'] > 0.9

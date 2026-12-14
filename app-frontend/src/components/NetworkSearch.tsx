@@ -12,6 +12,7 @@ type NetworkSearchProps = {
 const searchModes = [
   { id: 'topic', label: 'Por tópico' },
   { id: 'author', label: 'Por autor' },
+  { id: 'citing', label: 'Quem cita o autor' },
   { id: 'affiliation', label: 'Por afiliação' },
 ] as const;
 
@@ -36,7 +37,7 @@ const emptyDraft: SearchDraft = {
 
 export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) {
   const [mode, setMode] = useState<SearchMode>('topic');
-  const [drafts, setDrafts] = useState<Record<SearchMode, SearchDraft>>({ topic: emptyDraft, author: emptyDraft, affiliation: emptyDraft });
+  const [drafts, setDrafts] = useState<Record<SearchMode, SearchDraft>>({ topic: emptyDraft, author: emptyDraft, citing: emptyDraft, affiliation: emptyDraft });
   const { query, authors, institutions, selectedCountries, address, networkType, yearFrom, yearTo, markovTime, similarityMethod } = drafts[mode];
 
   function updateDraft(changes: Partial<SearchDraft>) {
@@ -50,7 +51,8 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
     markov_time: Number(markovTime),
     year_from: yearFrom ? Number(yearFrom) : undefined,
     year_to: yearTo ? Number(yearTo) : undefined,
-    author_ids: authors.selected.length ? authors.selected.map(({ id }) => id) : undefined,
+    author_ids: mode !== 'citing' && authors.selected.length ? authors.selected.map(({ id }) => id) : undefined,
+    cited_author_id: mode === 'citing' ? authors.selected[0]?.id : undefined,
     institution_ids: institutions.selected.length ? institutions.selected.map(({ id }) => id) : undefined,
     country_codes: selectedCountries.length ? selectedCountries : undefined,
     address: address.trim() || undefined,
@@ -59,6 +61,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
   const affiliationCriteria = [criteria.institution_ids, criteria.country_codes, criteria.address];
   const primaryFilled = mode === 'topic' ? Boolean(criteria.query)
     : mode === 'author' ? Boolean(criteria.author_ids)
+    : mode === 'citing' ? Boolean(criteria.cited_author_id)
     : affiliationCriteria.some(Boolean);
   const validYears = (!yearFrom || (Number(yearFrom) >= 1800 && Number(yearFrom) <= 2100)) && (!yearTo || (Number(yearTo) >= 1800 && Number(yearTo) <= 2100)) && (!yearFrom || !yearTo || Number(yearFrom) <= Number(yearTo));
   const validMarkov = markovTime.trim() !== '' && Number.isFinite(Number(markovTime)) && Number(markovTime) >= 0.01 && Number(markovTime) <= 100;
@@ -68,7 +71,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
   const optionalCount = [
     criteria.year_from, criteria.year_to, markovTime !== '1',
     mode !== 'topic' && criteria.query,
-    mode !== 'author' && criteria.author_ids,
+    mode !== 'author' && mode !== 'citing' && criteria.author_ids,
     ...(mode === 'affiliation' ? [] : affiliationCriteria),
   ].filter(Boolean).length;
   const countryLimitReached = selectedCountries.length >= MAX_FILTER_VALUES;
@@ -79,7 +82,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
       value={query} onChange={(event) => updateDraft({ query: event.target.value })} />
   );
   const authorField = (
-    <SearchEntityField entity="authors" label="Autor" placeholder="Nome ou ORCID" value={authors}
+    <SearchEntityField entity="authors" label={mode === 'citing' ? 'Pesquisador citado' : 'Autor'} placeholder="Nome ou ORCID" value={authors} maxSelections={mode === 'citing' ? 1 : MAX_FILTER_VALUES}
       onChange={(value) => updateDraft({ authors: value })} />
   );
   const affiliationFields = (
@@ -133,7 +136,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
             selectedCountries.length > 1 ? `${selectedCountries.length} países` : countries.find(({ code }) => code === selectedCountries[0])?.name,
             criteria.address,
           ].filter(Boolean).join(' · ');
-          onGenerate(criteria, `${networkType === 'similarity' ? 'Similaridade textual' : 'Citações'} · ${name}`);
+          onGenerate(criteria, `${networkType === 'similarity' ? 'Similaridade textual' : 'Citações'} · ${mode === 'citing' ? 'Quem cita ' : ''}${name}`);
         }}
       >
         <fieldset className="search-modes" disabled={busy}>
@@ -155,7 +158,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
             {topicInput}
           </div>
         )}
-        {mode === 'author' && (
+        {(mode === 'author' || mode === 'citing') && (
           <fieldset className="search-primary-author" disabled={busy}>
             {authorField}
           </fieldset>
@@ -202,7 +205,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
                   {topicInput}
                 </div>
               )}
-              {mode !== 'author' && authorField}
+              {mode !== 'author' && mode !== 'citing' && authorField}
               {mode !== 'affiliation' && affiliationFields}
             </div>
           </fieldset>
@@ -210,7 +213,7 @@ export default function NetworkSearch({ busy, onGenerate }: NetworkSearchProps) 
       </form>
       <div className="search-options">
         <p id="search-notice" className="search-feedback" role="status">
-          {pendingSelection ? 'Selecione uma sugestão de autor ou instituição para gerar a rede.' : networkType === 'similarity' ? 'OpenAlex · a consulta completa deve ter até 2.000 artigos.' : 'OpenAlex · todos os artigos encontrados pela consulta, sem corte de quantidade.'}
+          {mode === 'citing' && !pendingSelection ? 'Busca artigos que citam trabalhos do pesquisador, incluindo possíveis autocitações. Tópico, ano e afiliação filtram os artigos citantes; a coleta pode ser demorada e consumir créditos.' : pendingSelection ? 'Selecione uma sugestão de autor ou instituição para gerar a rede.' : networkType === 'similarity' ? 'OpenAlex · a consulta completa deve ter até 2.000 artigos.' : 'OpenAlex · todos os artigos encontrados pela consulta, sem corte de quantidade.'}
         </p>
       </div>
       <details className="query-help" id="query-help">

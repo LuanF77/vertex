@@ -3,17 +3,13 @@ import type { FilterRule } from 'helios-web';
 import { downloadBlob } from '../lib/networkExport';
 import { postRequest } from '../lib/requestNetwork';
 import { doiUrl } from '../lib/articleDetails';
+import { analysisCsv, ARTICLE_COLUMNS } from '../lib/analysisCsv';
 
 type Item = Record<string, unknown> & { id: string | number };
 type Link = Record<string, unknown> & { source: string | number; target: string | number };
 type Network = { nodes: Item[]; links: Link[]; graph?: Record<string, unknown> };
 type Metrics = { id: string | number; degree: number; betweenness: number };
 type Props = { getNetwork: () => Promise<Blob>; applyFilters: (rules: FilterRule[]) => void };
-
-function csv(rows: Record<string, unknown>[], columns: string[]) {
-  const cell = (value: unknown) => `"${String(value ?? '').replace(/^[=+@\-\t\r]/, "'$&").replace(/"/g, '""')}"`;
-  return new Blob(['\ufeff', [columns.map(cell).join(','), ...rows.map((row) => columns.map((key) => cell(row[key])).join(','))].join('\r\n')], { type: 'text/csv;charset=utf-8' });
-}
 
 export default function NetworkAnalysis({ getNetwork, applyFilters }: Props) {
   const [network, setNetwork] = useState<Network | null>(null);
@@ -126,6 +122,6 @@ export default function NetworkAnalysis({ getNetwork, applyFilters }: Props) {
         const saved = { ...network, graph: { ...network.graph, vertex_settings: JSON.stringify({query, field, cluster, yearFrom, yearTo, minimum, times}) } };
         downloadBlob(new Blob([JSON.stringify(saved, null, 2)], {type:'application/json'}), 'vertex-analise.json');
       }}>Salvar análise (JSON)</button> <small>Importe este arquivo e abra a análise para recuperar os filtros; aplique-os à rede novamente.</small></p>
-      <p><button type="button" onClick={() => downloadBlob(csv(filtered.map((node) => ({ ...node, degree: metrics.find((metric) => String(metric.id) === String(node.id))?.degree, betweenness: metrics.find((metric) => String(metric.id) === String(node.id))?.betweenness })), ['id','title','doi','publication_year','authors','institutions','cited_by_count','ClusterName','degree','betweenness']), 'vertex-artigos.csv')}>Exportar artigos CSV</button> <button type="button" onClick={() => downloadBlob(csv(activeLinks, ['source','target','weight']), 'vertex-conexoes.csv')}>Exportar conexões CSV</button></p>
+      <p><button type="button" onClick={() => downloadBlob(analysisCsv(filtered.map((node) => ({ ...node, degree: metrics.find((metric) => String(metric.id) === String(node.id))?.degree, betweenness: metrics.find((metric) => String(metric.id) === String(node.id))?.betweenness })), ARTICLE_COLUMNS), 'vertex-artigos.csv')}>Exportar artigos CSV</button> <button type="button" onClick={() => downloadBlob(analysisCsv(activeLinks, ['source','target','weight']), 'vertex-conexoes.csv')}>Exportar conexões CSV</button></p>
     </>}{working && <p role="status">Processando…</p>}{error && <p role="alert">{error}</p>}</details>;
 }

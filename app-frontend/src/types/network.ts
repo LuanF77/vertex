@@ -20,6 +20,7 @@ export type SearchCriteria = {
   year_from?: number;
   year_to?: number;
   author_ids?: string[];
+  cited_author_id?: string;
   institution_ids?: string[];
   country_codes?: string[];
   address?: string;
@@ -33,7 +34,7 @@ export type RequestUsage = {
 };
 
 export type SearchProgress = {
-  stage: 'collecting' | 'waiting' | 'building' | 'clustering' | 'transferring' | 'rendering';
+  stage: 'collecting' | 'collecting_author' | 'collecting_citers' | 'waiting' | 'building' | 'clustering' | 'transferring' | 'rendering';
   completed: number | null;
   total: number | null;
   retryAt?: string;

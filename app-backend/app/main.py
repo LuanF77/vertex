@@ -82,30 +82,73 @@ def progress_event(
 async def search_events(search: SearchRequest, api_key: str) -> AsyncIterator[str]:
     works: dict[str, OpenAlexWork] = {}
     expected = 0
+    source_work_count = 0
     usage = OpenAlexUsage()
     try:
-        yield progress_event("collecting", 0)
-        async for page in iter_work_pages(search, api_key):
-            if isinstance(page, OpenAlexWait):
-                usage = page.usage
-                yield progress_event("waiting", len(works), expected or None, usage=usage, wait=page)
-                continue
-            if page.usage is not None:
-                usage = page.usage
-            expected = max(expected, page.meta.count)
-            if search.network_type == "similarity" and expected > MAX_SIMILARITY_PAPERS:
-                raise HTTPException(422, f"A rede de similaridade aceita até {MAX_SIMILARITY_PAPERS} artigos. Restrinja a busca com filtros.")
-            for work in page.results:
-                works.setdefault(work.id, work)
-            yield progress_event("collecting", len(works), max(expected, len(works)), usage=usage)
-        if len(works) < expected:
-            raise HTTPException(502, f"Coleta incompleta: {len(works)} de {expected} artigos. Nenhuma rede parcial foi gerada; tente novamente.")
+        if search.cited_author_id:
+            yield progress_event("collecting_author", 0)
+            source_works: dict[str, OpenAlexWork] = {}
+            source_expected = 0
+            author_search = SearchRequest(author_id=search.cited_author_id)
+            async for page in iter_work_pages(author_search, api_key, usage=usage):
+                if isinstance(page, OpenAlexWait):
+                    yield progress_event("waiting", len(source_works), source_expected or None, usage=usage, wait=page)
+                    continue
+                source_expected = max(source_expected, page.meta.count)
+                for work in page.results:
+                    source_works.setdefault(work.id, work)
+                yield progress_event("collecting_author", len(source_works), max(source_expected, len(source_works)), usage=usage)
+            if len(source_works) < source_expected:
+                raise HTTPException(502, "A coleta dos trabalhos do pesquisador ficou incompleta. Nenhuma rede parcial foi gerada.")
+            if not source_works:
+                raise HTTPException(404, "Nenhum trabalho do pesquisador foi encontrado no OpenAlex.")
+            source_work_count = len(source_works)
+            source_ids = [work_id.rsplit("/", 1)[-1] for work_id in source_works]
+            citing_search = search.model_copy(update={"cited_author_id": None})
+            yield progress_event("collecting_citers", 0, usage=usage)
+            for offset in range(0, len(source_ids), 100):
+                batch_ids = source_ids[offset:offset + 100]
+                batch_results: set[str] = set()
+                batch_expected = 0
+                async for page in iter_work_pages(citing_search, api_key, cited_work_ids=batch_ids, usage=usage):
+                    if isinstance(page, OpenAlexWait):
+                        yield progress_event("waiting", len(works), None, usage=usage, wait=page)
+                        continue
+                    batch_expected = max(batch_expected, page.meta.count)
+                    for work in page.results:
+                        batch_results.add(work.id)
+                        works.setdefault(work.id, work)
+                    if search.network_type == "similarity" and len(works) > MAX_SIMILARITY_PAPERS:
+                        raise HTTPException(422, f"Mais de {MAX_SIMILARITY_PAPERS} artigos citantes encontrados. Restrinja a busca por ano ou tópico para gerar a rede de similaridade.")
+                    yield progress_event("collecting_citers", len(works), None, usage=usage)
+                if len(batch_results) < batch_expected:
+                    raise HTTPException(502, "A coleta dos artigos citantes ficou incompleta. Nenhuma rede parcial foi gerada.")
+            expected = len(works)
+        else:
+            yield progress_event("collecting", 0)
+            async for page in iter_work_pages(search, api_key):
+                if isinstance(page, OpenAlexWait):
+                    usage = page.usage
+                    yield progress_event("waiting", len(works), expected or None, usage=usage, wait=page)
+                    continue
+                if page.usage is not None:
+                    usage = page.usage
+                expected = max(expected, page.meta.count)
+                if search.network_type == "similarity" and expected > MAX_SIMILARITY_PAPERS:
+                    raise HTTPException(422, f"A rede de similaridade aceita até {MAX_SIMILARITY_PAPERS} artigos. Restrinja a busca com filtros.")
+                for work in page.results:
+                    works.setdefault(work.id, work)
+                yield progress_event("collecting", len(works), max(expected, len(works)), usage=usage)
+            if len(works) < expected:
+                raise HTTPException(502, f"Coleta incompleta: {len(works)} de {expected} artigos. Nenhuma rede parcial foi gerada; tente novamente.")
         yield progress_event("building", usage=usage)
         papers = OpenAlexResponse(meta=OpenAlexMeta(count=len(works), next_cursor=None), results=list(works.values()))
         builder = build_similarity_network if search.network_type == "similarity" else build_citation_network
         network = await run_in_threadpool(builder, papers, search)
         if search.network_type == "similarity" and not network.links:
             raise HTTPException(422, "Nenhuma conexão de similaridade foi encontrada. Tente outra consulta ou outros filtros; os artigos precisam ter resumo.")
+        if search.cited_author_id:
+            network.graph["cited_author_work_count"] = source_work_count
         works.clear()
         del papers
         yield progress_event("clustering", usage=usage)

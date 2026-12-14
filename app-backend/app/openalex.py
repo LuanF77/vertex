@@ -16,7 +16,7 @@ from .networks import NetworkData, NetworkLink, NetworkNode
 from .openalex_limits import OpenAlexUsage, OpenAlexWait, limit_reason, record_credits, retry_after_seconds
 
 OPENALEX_URL = "https://api.openalex.org"
-SELECT_FIELDS = "id,title,doi,publication_year,cited_by_count,referenced_works,primary_topic,authorships"
+SELECT_FIELDS = "id,title,doi,publication_year,cited_by_count,referenced_works,primary_topic,authorships,abstract_inverted_index"
 PAGE_SIZE = 100
 MAX_RATE_LIMIT_RETRIES = 5
 MAX_FILTER_VALUES = 100
@@ -31,6 +31,7 @@ class SearchRequest(BaseModel):
 
     query: str | None = Field(default=None, min_length=1, max_length=500)
     author_id: AuthorId | None = None
+    cited_author_id: AuthorId | None = None
     institution_id: InstitutionId | None = None
     country_code: CountryCode | None = None
     author_ids: list[AuthorId] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
@@ -187,15 +188,17 @@ def parse_work_page(response: httpx.Response) -> OpenAlexResponse:
         raise HTTPException(502, "O OpenAlex retornou dados incompatíveis. Tente novamente.") from error
 
 
-async def iter_work_pages(search: SearchRequest, api_key: str) -> AsyncGenerator[OpenAlexResponse | OpenAlexWait, None]:
+async def iter_work_pages(
+    search: SearchRequest, api_key: str, *, cited_work_ids: list[str] | None = None,
+    usage: OpenAlexUsage | None = None,
+) -> AsyncGenerator[OpenAlexResponse | OpenAlexWait, None]:
     """Percorre todos os cursores; PAGE_SIZE é o lote da API, não um limite total."""
     cursor: str | None = "*"
     seen_cursors: set[str] = set()
-    usage = OpenAlexUsage()
+    if usage is None:
+        usage = OpenAlexUsage()
     retries = 0
     params: dict[str, str | int] = {"per_page": PAGE_SIZE, "select": SELECT_FIELDS}
-    if search.network_type == "similarity":
-        params["select"] = SELECT_FIELDS + ",abstract_inverted_index"
     if search.query:
         params["search.title_and_abstract"] = search.query
     filters = []
@@ -212,6 +215,10 @@ async def iter_work_pages(search: SearchRequest, api_key: str) -> AsyncGenerator
         filters.append(f"from_publication_date:{search.year_from}-01-01")
     if search.year_to:
         filters.append(f"to_publication_date:{search.year_to}-12-31")
+    if cited_work_ids is not None:
+        if not 1 <= len(cited_work_ids) <= 100 or any(not re.fullmatch(r"W[0-9]+", value) for value in cited_work_ids):
+            raise ValueError("Lote de trabalhos citados inválido.")
+        filters.append(f"cites:{'|'.join(cited_work_ids)}")
     if search.address:
         filters.append(f"raw_affiliation_strings.search:{search.address}")
     if filters:
@@ -285,6 +292,7 @@ def build_citation_network(response: OpenAlexResponse, search: SearchRequest) ->
             "title": work.title,
             "label": work.title or work.id.rsplit("/", 1)[-1],
             "doi": work.doi,
+            "abstract": abstract_text(work.abstract_inverted_index) or None,
             "publication_year": work.publication_year,
             "cited_by_count": work.cited_by_count,
             "authors": "; ".join(dict.fromkeys(a.author.display_name for a in work.authorships if a.author and a.author.display_name)) or None,
@@ -301,7 +309,7 @@ def build_citation_network(response: OpenAlexResponse, search: SearchRequest) ->
         graph={
             "source": "OpenAlex",
             **({"query": search.query} if search.query is not None else {}),
-            "search_scope": "title_and_abstract" if search.query else "authorships",
+            "search_scope": "citing_author" if search.cited_author_id else "title_and_abstract" if search.query else "authorships",
             **({"search_filters": search_metadata} if search_metadata else {}),
             "relation": "citation",
             "total_results": response.meta.count,
