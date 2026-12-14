@@ -10,15 +10,16 @@ type Props = {
   placeholder: string;
   value: EntityFieldValue;
   onChange: (value: EntityFieldValue) => void;
+  maxSelections?: number;
 };
 
-export default function SearchEntityField({ entity, label, placeholder, value, onChange }: Props) {
+export default function SearchEntityField({ entity, label, placeholder, value, onChange, maxSelections = MAX_FILTER_VALUES }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [lookup, setLookup] = useState<{ query: string; suggestions?: SearchSuggestion[]; error?: string }>();
   const query = value.input.trim();
   const current = lookup?.query === query ? lookup : undefined;
   const suggestions = current?.suggestions?.filter((suggestion) => !value.selected.some(({ id }) => id === suggestion.id));
-  const atLimit = value.selected.length >= MAX_FILTER_VALUES;
+  const atLimit = value.selected.length >= maxSelections;
   const id = `search-${entity}`;
 
   useEffect(() => {
@@ -59,7 +60,7 @@ export default function SearchEntityField({ entity, label, placeholder, value, o
         }}
       />
       <div id={`${id}-status`} className="filter-status" role="status">
-        {atLimit && `Limite de ${MAX_FILTER_VALUES} seleções atingido.`}
+        {atLimit && `Limite de ${maxSelections} seleções atingido.`}
         {query.length === 1 && 'Digite pelo menos dois caracteres.'}
         {query.length >= 2 && (current?.error ?? (suggestions
           ? (suggestions.length ? 'Selecione uma sugestão.' : 'Nenhuma nova sugestão encontrada.')

@@ -14,7 +14,14 @@ export type SearchSummary = {
 
 export type SearchCriteria = {
   query?: string;
+  network_type?: 'citation' | 'similarity';
+  similarity_method?: 'tfidf' | 'specter';
+  markov_time?: number;
+  year_from?: number;
+  year_to?: number;
   author_ids?: string[];
+  cited_author_id?: string;
+  cited_author_ids?: string[];
   institution_ids?: string[];
   country_codes?: string[];
   address?: string;
@@ -28,7 +35,7 @@ export type RequestUsage = {
 };
 
 export type SearchProgress = {
-  stage: 'collecting' | 'waiting' | 'building' | 'clustering' | 'transferring' | 'rendering';
+  stage: 'collecting' | 'collecting_author' | 'collecting_citers' | 'waiting' | 'building' | 'clustering' | 'transferring' | 'rendering';
   completed: number | null;
   total: number | null;
   retryAt?: string;
@@ -39,9 +46,9 @@ export type SearchProgress = {
 
 export type NetworkSource =
   | { kind: 'demo' }
-  | { kind: 'file'; file: File }
+  | { kind: 'file'; file: File; mode?: string; collection?:string }
   | { kind: 'search'; criteria: SearchCriteria; name: string }
-  | { kind: 'cluster'; network: object; name: string };
+  | { kind: 'cluster'; network: object; name: string; markovTime: number };
 
 export function networkSourceName(source: NetworkSource) {
   if (source.kind === 'file') return source.file.name;

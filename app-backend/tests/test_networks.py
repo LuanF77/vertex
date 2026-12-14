@@ -38,7 +38,7 @@ def test_cluster_returns_native_json_with_ids_attributes_and_no_files(tmp_path, 
     assert response.status_code == 200
     result = response.json()
     assert result["directed"] is False
-    assert result["graph"] == network["graph"]
+    assert result["graph"] == {**network["graph"], "markov_time": 1.0}
     def undirected_links(links):
         return [(sorted([link["source"], link["target"]]), link["weight"]) for link in links]
 
@@ -92,7 +92,7 @@ def test_isolates_are_removed_before_clustering_and_all_connected_components_rem
     result = response.json()
     assert [node["id"] for node in result["nodes"]] == [f"paper-{i}" for i in range(6)]
     assert result["links"] == network["links"]
-    assert result["graph"] == network["graph"]
+    assert result["graph"] == {**network["graph"], "markov_time": 1.0}
     assert result["directed"] is True
 
 
@@ -108,7 +108,7 @@ def test_default_keeps_largest_weak_component_with_all_its_clusters():
     assert [node["id"] for node in result["nodes"]] == [f"paper-{i}" for i in range(6)]
     assert result["links"] == network["links"][1:]
     assert result["directed"] is True
-    assert result["graph"] == network["graph"]
+    assert result["graph"] == {**network["graph"], "markov_time": 1.0}
     assert [node["ClusterIndex"] for node in result["nodes"]] == [0, 1, 0, 1, 0, 1]
 
 
@@ -147,3 +147,15 @@ def test_cluster_is_documented_and_uses_post():
     schema = client.get("/openapi.json").json()
     assert "post" in schema["paths"]["/api/networks/cluster"]
     assert client.get("/api/networks/cluster").status_code == 405
+
+
+def test_cluster_accepts_and_records_markov_time():
+    network = sample_network()
+    response = client.post("/api/networks/cluster", json={"network": network, "markov_time": 2.5})
+    assert response.status_code == 200
+    assert response.json()["graph"]["markov_time"] == 2.5
+
+
+@pytest.mark.parametrize("value", [0, -1, 101, True, "2"])
+def test_cluster_rejects_invalid_markov_time(value):
+    assert client.post("/api/networks/cluster", json={"network": sample_network(), "markov_time": value}).status_code == 422

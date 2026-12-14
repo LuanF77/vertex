@@ -36,6 +36,7 @@ class ClusterRequest(BaseModel):
     network: NetworkData
     weights: str | None = None
     use_major_component: bool = True
+    markov_time: float = Field(default=1.0, ge=0.01, le=100, allow_inf_nan=False, strict=True)
 
 
 def network_to_graph(network: NetworkData) -> ig.Graph:

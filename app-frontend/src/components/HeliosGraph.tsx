@@ -1,9 +1,11 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import type { Helios } from 'helios-web';
+import type { FilterRule, Helios } from 'helios-web';
 import type { NodeColorMapping } from '../lib/nodeAttributes';
 import { networkSourceName } from '../types/network';
 import type { NetworkSource, NetworkStats, SearchProgress } from '../types/network';
+import { articleFromNode, doiUrl, openAlexWorkId, safeWebUrl } from '../lib/articleDetails';
+import type { ArticleDetails } from '../lib/articleDetails';
 import { exportNetworkJSON } from '../lib/networkExport';
 import { retainLargestConnectedComponent } from '../lib/connectedNetwork';
 import { composeNetworkImage, copyNetworkBackground, createBackgroundImage, paintNetworkBackground } from '../lib/networkBackground';
@@ -11,6 +13,7 @@ import type { NetworkBackground } from '../lib/networkBackground';
 
 export type HeliosGraphHandle = {
   exportNetwork: () => Promise<Blob>;
+  applyFilters: (rules: FilterRule[]) => void;
   exportImage: () => Promise<Blob>;
 };
 
@@ -28,6 +31,9 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
   const container = useRef<HTMLDivElement>(null);
   const view = useRef<Helios | null>(null);
   const backgroundCanvas = useRef<HTMLCanvasElement>(null);
+  const [article, setArticle] = useState<ArticleDetails | null>(null);
+  const [articleLoading, setArticleLoading] = useState(false);
+  const [articleError, setArticleError] = useState('');
   const [backgroundMode, setBackgroundMode] = useState<NetworkBackground>('default');
   const colorMappingFor = useRef<((attribute: string) => NodeColorMapping) | null>(null);
   const [nodeAttributes, setNodeAttributes] = useState<string[]>([]);
@@ -40,6 +46,11 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
   const [edgeOpacity, setEdgeOpacity] = useState(.5);
 
   useImperativeHandle(ref, () => ({
+    applyFilters(rules) {
+      if (!view.current) return;
+      if (rules.length) view.current.behavior.filters.replaceRules({ nodeRules: rules, scope: 'render' });
+      else view.current.behavior.filters.clear();
+    },
     async exportNetwork() {
       if (!view.current?.network) throw new Error('A rede ainda não está disponível.');
       return exportNetworkJSON(view.current.network);
@@ -77,6 +88,25 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
       window.removeEventListener('scroll', draw);
     };
   }, [backgroundMode]);
+
+  useEffect(() => {
+    const workId = article && openAlexWorkId(article.id);
+    if (!workId) { setArticleLoading(false); setArticleError(''); return; }
+    const controller = new AbortController();
+    setArticleLoading(true);
+    setArticleError('');
+    const collection=source.kind==='file'?source.collection:undefined;
+    const endpoint=collection?`/api/collections/${collection}/works/${workId}`:`/api/works/${workId}`;
+    fetch(endpoint, { signal: controller.signal,headers:collection?{'X-Vertex-Session':localStorage.getItem('vh.session')||''}:{} })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Não foi possível consultar os detalhes no OpenAlex.');
+        return response.json() as Promise<{ title?: string | null; doi?: string | null; abstract?: string | null; landing_page_url?: string | null }>;
+      })
+      .then((details) => setArticle((current) => current?.id === article.id ? { ...current, title: details.title || current.title, doi: details.doi || current.doi, abstract: details.abstract || current.abstract, landingPage: details.landing_page_url || current.landingPage } : current))
+      .catch(() => { if (!controller.signal.aborted) setArticleError('Não foi possível obter os detalhes. Exibindo os dados disponíveis na rede.'); })
+      .finally(() => { if (!controller.signal.aborted) setArticleLoading(false); });
+    return () => controller.abort();
+  }, [article?.id]);
 
   function applyEdgeColor(mode: 'nodes' | 'fixed', color = fixedEdgeColor) {
     view.current?.behavior.mappers.setChannelConfig('edge', 'color', mode === 'nodes'
@@ -133,14 +163,14 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
 
         const searchResult = source.kind === 'search' ? await searchNetwork(source.criteria, onProgress, controller.signal) : null;
         const network = searchResult ? searchResult.network : source.kind === 'cluster'
-          ? await clusterNetwork(source.network, controller.signal)
+          ? await clusterNetwork(source.network, controller.signal, source.markovTime)
           : source.kind === 'file' ? await importNetworkFile(source.file) : await createDemoNetwork();
         if (cancelled) {
           network.dispose();
           return;
         }
         try {
-          retainLargestConnectedComponent(network);
+          retainLargestConnectedComponent(network,source.kind==='file'?source.mode:'giant');
         } catch (error) {
           network.dispose();
           throw error;
@@ -220,6 +250,15 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
           return;
         }
 
+        instance.enableNodePicking({ hoverEnabled: false });
+        instance.addEventListener('node:click', (event: Event) => {
+          const index = (event as CustomEvent<{ index: number }>).detail?.index;
+          if (Number.isInteger(index)) {
+            const selected = articleFromNode(network, index);
+            setArticle((current) => selected.id && current?.id === selected.id ? current : selected);
+          }
+        });
+
         // Keep uniform node sizes for both imported files and the Helios demo.
         instance.behavior.mappers.setChannelConfig('node', 'size', { type: 'constant', value: 8 });
         instance.behavior.labels.labels({ enabled: false, source: 'label' });
@@ -230,8 +269,8 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
         );
         colorMappingFor.current = (attribute) => getNodeColorMapping(network, attribute, palette);
         const attributes = getNodeAttributes(network);
-        const initialAttribute = (source.kind === 'cluster' || source.kind === 'search') && attributes.includes('ClusterName') ? 'ClusterName' : '$index';
-        const mapping = colorMappingFor.current(initialAttribute);
+        let initialAttribute = attributes.includes('ClusterName') ? 'ClusterName' : '$index';
+        let mapping; try {mapping = colorMappingFor.current(initialAttribute)} catch {initialAttribute=attributes.includes('ClusterIndex')?'ClusterIndex':'$index';mapping=colorMappingFor.current(initialAttribute)}
         setNodeAttributes(attributes);
         setNodeAttribute(initialAttribute);
         setNodeColors(mapping);
@@ -275,9 +314,22 @@ export default function HeliosGraph({ ref, ready, source, stats, onReady, onErro
         aria-describedby="network-description"
       />
       <p id="network-description" className="sr-only">
-        {source.kind === 'search' ? 'Rede de artigos do OpenAlex conectados por citações e agrupados pelo modelo.' : source.kind === 'cluster' ? 'Rede clusterizada recebida pela API.' : source.kind === 'file' ? 'Rede importada do arquivo selecionado.' : 'Exemplo oficial de rede small-world.'} Os nós têm tamanho uniforme. Arraste para girar a rede em três dimensões,
-        use Shift e arraste para deslocar, e use a roda do mouse ou dois dedos para ampliar.
+        {source.kind === 'search' ? 'Rede de artigos do OpenAlex conectados e agrupados pelo modelo.' : source.kind === 'cluster' ? 'Rede clusterizada recebida pela API.' : source.kind === 'file' ? 'Rede importada do arquivo selecionado.' : 'Exemplo oficial de rede small-world.'} Os nós têm tamanho uniforme. Arraste para girar a rede em três dimensões,
+        use Shift e arraste para deslocar, e use a roda do mouse ou dois dedos para ampliar. Clique em um nó para ver os detalhes do artigo.
       </p>
+      {ready && !article && <p className="article-hint">Clique em um artigo para ver os detalhes.</p>}
+      {article && <aside className="article-details" aria-label="Detalhes do artigo">
+        <button className="article-details-close" type="button" onClick={() => { setArticle(null); setArticleLoading(false); setArticleError(''); }} aria-label="Fechar detalhes">×</button>
+        <h2>Detalhes do artigo</h2>
+        <h3>{article.title || 'Título indisponível'}</h3>
+        {articleLoading && <p role="status">Buscando detalhes no OpenAlex…</p>}
+        {articleError && <p role="status">{articleError}</p>}
+        <p><strong>DOI:</strong> {article.doi || 'Não disponível'}</p>
+        {doiUrl(article.doi) && <p><a href={doiUrl(article.doi)!} target="_blank" rel="noopener noreferrer">Abrir artigo pelo DOI ↗</a></p>}
+        {safeWebUrl(article.landingPage) && <p><a href={safeWebUrl(article.landingPage)!} target="_blank" rel="noopener noreferrer">Abrir página do artigo ↗</a></p>}
+        {openAlexWorkId(article.id) && <p><a href={`https://openalex.org/${openAlexWorkId(article.id)}`} target="_blank" rel="noopener noreferrer">Ver registro no OpenAlex ↗</a></p>}
+        <h4>Resumo</h4><p className="article-abstract">{article.abstract || (articleLoading ? 'Buscando…' : 'Resumo não disponível.')}</p>
+      </aside>}
       <details className="edge-controls">
         <summary>Aparência</summary>
         <fieldset disabled={!ready}>

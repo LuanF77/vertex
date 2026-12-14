@@ -1,10 +1,17 @@
-name: vertex
+name: vertex-size-optimization
 
 services:
   backend:
     image: ${VERTEX_REGISTRY_IMAGE:?Defina VERTEX_REGISTRY_IMAGE no arquivo .env}/backend:${VERTEX_VERSION:-0.1.0}
     environment:
       OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+      VH_DATA: /app/collections
+      VH_RAM_MB: ${VH_RAM_MB:-512}
+      VH_SEARCH_USD: ${VH_SEARCH_USD:-0.001}
+      VH_FILTER_USD: ${VH_FILTER_USD:-0.0001}
+      HF_HOME: /app/collections/huggingface
+    volumes:
+      - vh-data:/app/collections
     init: true
     restart: unless-stopped
     healthcheck:
@@ -29,3 +36,6 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
+
+volumes:
+  vh-data:

@@ -195,3 +195,22 @@ def test_abstract_reconstruction_and_title_fallback():
     assert treat_title(None) == "No title"
     assert treat_title("") == ""
     assert treat_title("Original title") == "Original title"
+
+
+@pytest.mark.parametrize("value", [0, -1, 101, float("nan"), float("inf"), True])
+def test_invalid_markov_time_is_rejected(value):
+    with pytest.raises(ValueError, match="markov_time"):
+        infomap_apply(two_communities(), markov_time=value)
+
+
+def test_markov_time_is_passed_to_infomap(monkeypatch):
+    import importlib
+    module = importlib.import_module("app.ml.apply_bardosova")
+    original = module.Options
+    captured = {}
+    def options(**kwargs):
+        captured.update(kwargs)
+        return original(**kwargs)
+    monkeypatch.setattr(module, "Options", options)
+    infomap_apply(two_communities(), num_trials=1, markov_time=2.5)
+    assert captured["markov_time"] == 2.5

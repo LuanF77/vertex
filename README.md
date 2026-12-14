@@ -1,3 +1,7 @@
+# Vertex · Size Optimization
+
+Comece pelo [guia da versão integrada](VH.md). Para comparar com as versões anteriores, consulte [Mudanças e testes](MUDANCAS.md).
+
 # Vertex
 
 O projeto está organizado em dois apps. O frontend usa npm e o backend usa Python com uv.
@@ -58,7 +62,7 @@ Acesse `http://localhost:8080`. A porta pode ser alterada com `VERTEX_PORT` no a
 - `app-frontend/Caddyfile` encaminha `/api/*`, `/health`, `/docs`, `/redoc` e `/openapi.json` ao backend, preservando os caminhos e o streaming de progresso. O restante é servido como frontend no mesmo endereço.
 - `.dockerignore` exclui arquivos de ambiente, dependências locais, caches, testes e referências visuais do contexto de build. A chave é injetada somente no backend, ao iniciar o contêiner.
 
-O build precisa de internet para obter as imagens, dependências e recursos NLTK. Não é necessário baixá-los durante uma geração de rede. Não há volumes de redes nem banco de dados: o processamento permanece em memória. A arquitetura não é fixada no Compose; a execução em ARM precisa ser validada no servidor escolhido.
+O build requer internet. O volume vh-data guarda o corpus, as frequências, os checkpoints e os dados do modelo. Evite remover o volume se pretende retomar pesquisas.
 
 Comandos de acompanhamento, usando o mesmo `--env-file` da inicialização quando aplicável:
 
@@ -72,7 +76,7 @@ Após modificar a chave, recrie o serviço com `docker compose up -d --force-rec
 
 ## Publicar imagens e instalar em outro computador
 
-As imagens usam os nomes `${VERTEX_REGISTRY_IMAGE}/frontend:${VERTEX_VERSION}` e `${VERTEX_REGISTRY_IMAGE}/backend:${VERTEX_VERSION}`. Os valores locais padrão são `vertex` e `0.1.0`. O repositório privado é [LuanF77/vertex](https://github.com/LuanF77/vertex). Para distribuir pelo GitHub Container Registry, usamos `VERTEX_REGISTRY_IMAGE=ghcr.io/luanf77/vertex`, sempre em minúsculas.
+Use um registro privado próprio ao distribuir imagens. O workflow de publicação herdado identifica o repositório atual e é acionado manualmente ou por uma tag de versão.
 
 O workflow `.github/workflows/publish-images.yaml` constrói as duas imagens para `linux/amd64` e as publica no GHCR ao enviar uma tag como `v0.1.0`, ou ao executar manualmente a ação. A publicação envia apenas o manifesto dessa arquitetura. Ele usa o `GITHUB_TOKEN` temporário do próprio repositório, com `contents:read` e `packages:write`. Um segundo job, em uma máquina limpa e com `packages:read`, baixa as imagens publicadas pelo Compose de instalação, verifica a API e executa o modelo real com dados locais. Não é necessário cadastrar uma chave do OpenAlex nem um token pessoal no workflow. A visibilidade dos pacotes deve ser conferida após a primeira publicação; pacotes novos são privados por padrão no GHCR.
 
@@ -97,4 +101,34 @@ npm run build
 
 `npm test` executa os testes dos dois apps. `npm run build` gera o frontend em `app-frontend/dist`. `npm run preview` serve esse build e `npm run start:backend` inicia a API em Python.
 
-O desenvolvimento continua em camadas, com revisão do usuário antes de avançar para a próxima. “Gerar rede” pesquisa por tópico em títulos e resumos, autor, instituição, país ou endereço de afiliação no OpenAlex. Autor, instituição e país aceitam várias seleções no mesmo campo, combinadas com OR. Os campos preenchidos são combinados com AND. A coleta percorre todos os cursores da consulta, e a barra mostra a coleta real e as etapas de construção, clusterização e renderização. A rede é apresentada após concluir a coleta. O processamento permanece em memória e requer `OPENALEX_API_KEY` no backend. Veja a preparação e o contrato de streaming no [README do backend](app-backend/README.md).
+A coleta persistente executa os trabalhos no servidor com retomada e histórico. Consulte o [guia de operação](VH.md).
+
+## Redes de similaridade textual
+
+Selecione Similaridade textual para TF-IDF ou SPECTER. No fluxo persistente os parâmetros de vizinhança e cosseno são editáveis. O limite de 2.000 trabalhos continua no cálculo de intermediação. A coleta persistente calcula a similaridade em blocos e não aplica esse corte. O tempo ainda pode crescer quadraticamente.
+
+## Tempo de Markov
+
+Em **Filtros opcionais**, ajuste o tempo de Markov do Infomap antes de gerar a rede. O valor padrão é 1 e o intervalo aceito é de 0,01 a 100. Valores maiores tendem a gerar comunidades maiores, e valores menores comunidades mais detalhadas; o resultado depende da rede. O controle junto de **Clusterizar rede** permite comparar valores na rede já visualizada sem consultar o OpenAlex novamente. O parâmetro altera a partição em comunidades, não as arestas. O valor usado é registrado nos metadados da rede.
+
+## Detalhes dos artigos
+
+Clique em um nó para abrir os detalhes. Redes abertas pelo histórico consultam o banco da própria coleta. Na importação comum, um identificador OpenAlex permite a consulta online e pode consumir créditos.
+
+## Exploração da rede
+
+Após gerar ou importar uma rede, abra **Explorar e analisar a rede** e clique em **Preparar análise**. Pesquise e filtre por título, DOI, autores, instituições, ano, citações e cluster; clique em **Aplicar à rede** para ocultar os demais nós sem alterar a clusterização. A linha do tempo e os CSVs usam os artigos filtrados. A análise de intermediação usa a rede inteira exibida, não direcionada e sem pesos (limite: 2.000 nós). A comparação de Markov também usa a rede inteira exibida. **Salvar análise** exporta JSON com os filtros e valores de comparação; ao reimportar, abra a análise e aplique os filtros novamente. O arquivo não armazena a chave da API.
+
+### Similaridade semântica opcional
+
+A busca por similaridade oferece TF-IDF ou SPECTER (`sentence-transformers/allenai-specter`). SPECTER usa título e resumo, cosseno mínimo 0,7 e até 10 vizinhos escolhidos por artigo. Os resultados são exploratórios e devem ser avaliados na área de pesquisa. O primeiro uso baixa o modelo e pode demorar; a execução é feita em CPU. O cache do modelo fica no volume persistente do Compose.
+
+Para habilitar no Docker, adicione `VERTEX_ENABLE_SEMANTIC=1` ao `.env` e execute `docker compose up --build -d`. A imagem e o download ocupam espaço adicional. Para execução local use `uv sync --directory app-backend --extra semantic` e inicie com `uv run --directory app-backend --extra semantic uvicorn app.main:app --host 127.0.0.1 --port 8000`. Sem a instalação opcional, o modo TF-IDF continua disponível e a API informa que SPECTER não está instalado.
+
+O CSV de artigos inclui o campo `abstract` quando o OpenAlex fornece resumo; o campo fica vazio quando ele não está disponível. Redes geradas antes desta alteração precisam ser coletadas novamente para incluir esses resumos na exportação. Os resumos seguem as condições de uso e disponibilidade da fonte.
+
+## Artigos que citam um pesquisador
+
+Na pesquisa, selecione **Quem cita o autor** e escolha uma ou mais correspondências de pesquisadores pelas sugestões de nome ou ORCID. Confira cada correspondência: nomes iguais podem pertencer a pessoas diferentes. O Vertex coleta a união dos trabalhos associados aos pesquisadores selecionados no OpenAlex e procura, em lotes, os trabalhos que citam ao menos um deles. Os citantes duplicados são contados uma vez. Escolha uma rede de citações entre os citantes ou uma rede de similaridade textual entre eles. A pesquisa pode incluir autocitações; filtros de ano, tópico e afiliação aplicam-se aos trabalhos citantes, não à lista dos trabalhos citados. A visualização mantém o maior componente conectado, portanto pode mostrar menos artigos do que foram coletados. A coleta pode ser grande, lenta e consumir créditos; a similaridade continua limitada a 2.000 citantes. O resultado depende da cobertura do OpenAlex e de sua identificação de autores e referências.
+
+Na versão integrada com coleta persistente, **Quem cita o autor** usa o fluxo direto de pesquisa, sem salvar essa coleta no histórico persistente. As demais buscas continuam disponíveis no fluxo de coletas e análises.

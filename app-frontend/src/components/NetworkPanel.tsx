@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import HeliosGraph from './HeliosGraph';
 import NetworkProgress from './NetworkProgress';
+import NetworkAnalysis from './NetworkAnalysis';
 import NetworkUsage from './NetworkUsage';
 import type { HeliosGraphHandle } from './HeliosGraph';
 import { networkSourceName } from '../types/network';
@@ -17,7 +18,7 @@ type NetworkPanelProps = {
   onError: (message: string) => void;
   onRetry: () => void;
   onImport: (file: File) => void;
-  onCluster: (network: object) => void;
+  onCluster: (network: object, markovTime: number) => void;
   onCancel: () => void;
 };
 
@@ -26,6 +27,8 @@ export default function NetworkPanel({ status, source, stats, error, onReady, on
   const fileInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
+  const [markovTime, setMarkovTime] = useState('1');
+  const validMarkov = markovTime.trim() !== '' && Number.isFinite(Number(markovTime)) && Number(markovTime) >= 0.01 && Number(markovTime) <= 100;
   const [importError, setImportError] = useState('');
   const [exporting, setExporting] = useState<'json' | 'png' | 'cluster' | null>(null);
   const [exportMessage, setExportMessage] = useState('');
@@ -139,13 +142,13 @@ export default function NetworkPanel({ status, source, stats, error, onReady, on
 
   async function clusterCurrentNetwork() {
     const activeGraph = graph.current;
-    if (!activeGraph || status !== 'ready' || exporting) return;
+    if (!activeGraph || status !== 'ready' || exporting || !validMarkov) return;
     setExporting('cluster');
     setExportMessage('');
     try {
       const blob = await activeGraph.exportNetwork();
       const network: object = JSON.parse(await blob.text());
-      if (graph.current === activeGraph) onCluster(network);
+      if (graph.current === activeGraph) onCluster(network, Number(markovTime));
     } catch (error) {
       console.error('Falha ao preparar a clusterização.', error);
       setExportFailed(true);
@@ -172,7 +175,8 @@ export default function NetworkPanel({ status, source, stats, error, onReady, on
             </div>
           </div>
           <div className="network-exports" aria-label="Exportações">
-            <button className="export-button" type="button" disabled={status !== 'ready' || exporting !== null} onClick={() => void clusterCurrentNetwork()}>
+            <label className="markov-control" title="Valores entre 0,01 e 100. Padrão: 1.">Tempo de Markov <input aria-label="Tempo de Markov para clusterizar" type="number" min="0.01" max="100" step="any" value={markovTime} onChange={(event) => setMarkovTime(event.target.value)} disabled={status !== 'ready' || exporting !== null} /></label>
+            <button className="export-button" type="button" disabled={status !== 'ready' || exporting !== null || !validMarkov} onClick={() => void clusterCurrentNetwork()}>
               {exporting === 'cluster' ? 'Preparando…' : 'Clusterizar rede'}
             </button>
             <button className="export-button" type="button" disabled={status !== 'ready' || exporting !== null} onClick={() => void exportFile('json')} title="Baixar a rede e seus atributos em JSON">
@@ -194,7 +198,7 @@ export default function NetworkPanel({ status, source, stats, error, onReady, on
         {stats?.search && status === 'ready' && (
           <p className="search-network-summary" role="status">
             OpenAlex · {stats.search.totalResults.toLocaleString('pt-BR')} artigos coletados · {stats.nodeCount.toLocaleString('pt-BR')} na rede · consulta completa · {stats.search.clusterCount.toLocaleString('pt-BR')} grupos.
-            {' '}Arestas: citações entre os artigos encontrados pela consulta.
+            {' '}{source.kind === 'search' && source.criteria.network_type === 'similarity' ? 'Arestas: similaridade textual entre artigos.' : 'Arestas: citações entre os artigos encontrados pela consulta.'}
             {' '}Exibindo apenas o maior componente conectado, com todos os seus clusters.
             {stats.search.isolatedPapers > 0 && ` ${stats.search.isolatedPapers.toLocaleString('pt-BR')} artigos sem conexões internas foram excluídos da visualização.`}
             {stats.search.disconnectedPapers > 0 && ` ${stats.search.disconnectedPapers.toLocaleString('pt-BR')} artigos em componentes menores foram excluídos da visualização.`}
@@ -227,6 +231,7 @@ export default function NetworkPanel({ status, source, stats, error, onReady, on
           {importControl}
           {dropOverlay}
         </div>
+        {status === 'ready' && <NetworkAnalysis getNetwork={() => graph.current!.exportNetwork()} applyFilters={(rules) => graph.current?.applyFilters(rules)} />}
         <p className="graph-instructions" role="status">
           {status === 'ready' && stats ? `${stats.nodeCount.toLocaleString('pt-BR')} nós · ${stats.edgeCount.toLocaleString('pt-BR')} arestas. Arraste para girar; Shift + arrastar para deslocar; roda do mouse ou dois dedos para ampliar.` : ''}
         </p>

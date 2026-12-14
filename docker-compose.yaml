@@ -1,4 +1,4 @@
-name: vertex
+name: vertex-size-optimization
 
 services:
   backend:
@@ -6,11 +6,20 @@ services:
     build:
       context: .
       dockerfile: app-backend/Dockerfile
+      args:
+        VERTEX_ENABLE_SEMANTIC: ${VERTEX_ENABLE_SEMANTIC:-0}
       labels:
-        org.opencontainers.image.source: ${VERTEX_SOURCE_URL:-https://github.com/LuanF77/vertex}
+        org.opencontainers.image.source: ${VERTEX_SOURCE_URL:-local}
         org.opencontainers.image.version: ${VERTEX_VERSION:-0.1.0}
     environment:
       OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+      VH_DATA: /app/collections
+      VH_RAM_MB: ${VH_RAM_MB:-512}
+      VH_SEARCH_USD: ${VH_SEARCH_USD:-0.001}
+      VH_FILTER_USD: ${VH_FILTER_USD:-0.0001}
+      HF_HOME: /app/collections/huggingface
+    volumes:
+      - vh-data:/app/collections
     init: true
     restart: unless-stopped
     healthcheck:
@@ -26,7 +35,7 @@ services:
       context: .
       dockerfile: app-frontend/Dockerfile
       labels:
-        org.opencontainers.image.source: ${VERTEX_SOURCE_URL:-https://github.com/LuanF77/vertex}
+        org.opencontainers.image.source: ${VERTEX_SOURCE_URL:-local}
         org.opencontainers.image.version: ${VERTEX_VERSION:-0.1.0}
     ports:
       - "127.0.0.1:${VERTEX_PORT:-8080}:8080"
@@ -41,3 +50,6 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
+
+volumes:
+  vh-data:

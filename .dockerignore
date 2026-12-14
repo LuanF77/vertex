@@ -16,3 +16,8 @@
 **/tests
 **/.env
 **/.env.*
+
+**/collections/
+**/*.sqlite*
+**/*.jsonl
+**/.env.local

@@ -195,3 +195,35 @@ test('recusa intervalo de pausa inválido', async (context) => {
   ]));
   await assert.rejects(searchNetwork({ query: 'graph' }, () => undefined), /Intervalo de retomada inválido/);
 });
+
+test('acompanha as etapas dos trabalhos do pesquisador e dos artigos citantes', async (context) => {
+  const progress: SearchProgress[] = [];
+  context.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    assert.deepEqual(JSON.parse(options.body as string), { cited_author_id: 'A123', network_type: 'citation' });
+    return streamed([
+      { type: 'progress', stage: 'collecting_author', completed: 2, total: 2 },
+      { type: 'progress', stage: 'collecting_citers', completed: 3, total: null },
+      { type: 'network', network: result },
+    ]);
+  });
+  const { network } = await searchNetwork({ cited_author_id: 'A123', network_type: 'citation' }, value => progress.push(value));
+  network.dispose();
+  assert.deepEqual(progress.map(value => value.stage), ['collecting_author', 'collecting_citers']);
+  assert.equal(progress[1].total, null);
+});
+
+test('envia múltiplos autores citados e acompanha as etapas de coleta', async (context) => {
+  const criteria = { cited_author_ids: ['A123', 'A456'] };
+  const progress: SearchProgress[] = [];
+  context.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    assert.deepEqual(JSON.parse(options.body as string), criteria);
+    return streamed([
+      { type: 'progress', stage: 'collecting_author', completed: 2, total: 2 },
+      { type: 'progress', stage: 'collecting_citers', completed: 3, total: null },
+      { type: 'network', network: result },
+    ]);
+  });
+  const { network } = await searchNetwork(criteria, value => progress.push(value));
+  network.dispose();
+  assert.deepEqual(progress.map(value => value.stage), ['collecting_author', 'collecting_citers']);
+});

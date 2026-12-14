@@ -19,10 +19,10 @@ test('envia JSON à API e lê a resposta diretamente no Helios, com os grupos', 
     assert.equal(url, '/api/networks/cluster');
     assert.equal(options.method, 'POST');
     assert.equal(options.signal, controller.signal);
-    assert.deepEqual(JSON.parse(options.body as string), { network: result });
+    assert.deepEqual(JSON.parse(options.body as string), { network: result, markov_time: 2 });
     return Response.json(result);
   });
-  const network = await clusterNetwork(result, controller.signal);
+  const network = await clusterNetwork(result, controller.signal, 2);
   try {
     assert.equal(network.nodeCount, 3);
     assert.equal(network.edgeCount, 1);
@@ -52,4 +52,15 @@ test('informa indisponibilidade da conexão e preserva o cancelamento', async (c
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(clusterNetwork(result, controller.signal), /Failed to fetch/);
+});
+
+
+test('preserva os pesos ao reclusterizar uma rede de similaridade', async (context) => {
+  const similarity = { ...result, graph: { relation: 'similarity' } };
+  context.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    assert.deepEqual(JSON.parse(options.body as string), { network: similarity, markov_time: 0.5, weights: 'weight' });
+    return Response.json(result);
+  });
+  const network = await clusterNetwork(similarity, undefined, 0.5);
+  network.dispose();
 });

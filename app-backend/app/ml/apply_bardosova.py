@@ -5,6 +5,7 @@ from collections.abc import Sequence
 import logging
 import math
 from string import ascii_uppercase
+from typing import Literal
 
 import igraph as ig
 from infomap import Infomap, Options
@@ -24,6 +25,8 @@ def infomap_apply(
     *,
     seed: int = 123,
     num_trials: int = 100,
+    markov_time: float = 1.0,
+    flow: Literal["directed","undirected"]="undirected",
 ) -> list[list[str]]:
     """Retorna as comunidades por nível, na ordem dos vértices do igraph.
 
@@ -38,12 +41,14 @@ def infomap_apply(
         raise ValueError("seed deve ser um inteiro entre 1 e 2**32 - 1.")
     if isinstance(num_trials, bool) or not isinstance(num_trials, int) or num_trials < 1:
         raise ValueError("num_trials deve ser um inteiro positivo.")
+    if isinstance(markov_time, bool) or not isinstance(markov_time, (int, float)) or not math.isfinite(markov_time) or not 0.01 <= markov_time <= 100:
+        raise ValueError("markov_time deve estar entre 0,01 e 100.")
     if weights is not None and weights not in network.es.attribute_names():
         raise ValueError(f"Atributo de peso inexistente: {weights}.")
     if network.vcount() == 0:
         return []
 
-    edges = []
+    has_edges = False
     for edge in network.es:
         raw_weight = edge[weights] if weights is not None else 1.0
         try:
@@ -56,24 +61,26 @@ def infomap_apply(
                 "use um número finito e não negativo."
             )
         if weight > 0:
-            edges.append((edge.source, edge.target, weight))
+            has_edges = True
 
-    if not edges:
+    if not has_edges:
         return [[str(index + 1) for index in range(network.vcount())]]
 
     detector = Infomap(
         options=Options(
             seed=seed,
             num_trials=num_trials,
-            markov_time=1.0,
-            flow_model="undirected",
+            markov_time=markov_time,
+            flow_model=flow,
             silent=True,
         )
     )
     for index in range(network.vcount()):
         detector.add_node(index)
-    for source, target, weight in edges:
-        detector.add_link(source, target, weight)
+    for edge in network.es:
+        weight = float(edge[weights]) if weights else 1.0
+        if weight > 0:
+            detector.add_link(edge.source, edge.target, weight)
 
     modules = detector.run().multilevel_modules()
     if set(modules) != set(range(network.vcount())):
@@ -137,6 +144,7 @@ def apply_bardosova(
     weights: str | None = None,
     seed: int = 123,
     num_trials: int = 100,
+    markov_time: float = 1.0,
     tokenizer_input: TokenizerContext | None = None,
 ) -> ig.Graph:
     """Retorna uma cópia da rede com ClusterIndex e ClusterName nos vértices.
@@ -160,7 +168,7 @@ def apply_bardosova(
         result = network.copy()
     cluster_indices = [0] * result.vcount()
     cluster_names = [""] * result.vcount()
-    levels = infomap_apply(result, weights, seed=seed, num_trials=num_trials)
+    levels = infomap_apply(result, weights, seed=seed, num_trials=num_trials, markov_time=markov_time)
     if result.vcount():
         if "title" not in result.vs.attribute_names():
             raise ValueError("A rede deve conter o atributo de vértice 'title'.")

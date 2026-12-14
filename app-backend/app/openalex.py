@@ -11,11 +11,12 @@ from fastapi import HTTPException
 import httpx2 as httpx
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .abstracts import abstract_text
 from .networks import NetworkData, NetworkLink, NetworkNode
 from .openalex_limits import OpenAlexUsage, OpenAlexWait, limit_reason, record_credits, retry_after_seconds
 
 OPENALEX_URL = "https://api.openalex.org"
-SELECT_FIELDS = "id,title,doi,publication_year,cited_by_count,referenced_works,primary_topic"
+SELECT_FIELDS = "id,title,doi,publication_year,cited_by_count,referenced_works,primary_topic,authorships,abstract_inverted_index"
 PAGE_SIZE = 100
 MAX_RATE_LIMIT_RETRIES = 5
 MAX_FILTER_VALUES = 100
@@ -30,12 +31,19 @@ class SearchRequest(BaseModel):
 
     query: str | None = Field(default=None, min_length=1, max_length=500)
     author_id: AuthorId | None = None
+    cited_author_id: AuthorId | None = None
+    cited_author_ids: list[AuthorId] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
     institution_id: InstitutionId | None = None
     country_code: CountryCode | None = None
     author_ids: list[AuthorId] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
     institution_ids: list[InstitutionId] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
     country_codes: list[CountryCode] | None = Field(default=None, min_length=1, max_length=MAX_FILTER_VALUES)
     address: str | None = Field(default=None, min_length=1, max_length=500)
+    network_type: Literal["citation", "similarity"] = "citation"
+    similarity_method: Literal["tfidf", "specter"] = "tfidf"
+    markov_time: float = Field(default=1.0, ge=0.01, le=100, allow_inf_nan=False, strict=True)
+    year_from: int | None = Field(default=None, ge=1800, le=2100)
+    year_to: int | None = Field(default=None, ge=1800, le=2100)
 
     @field_validator("address")
     @classmethod
@@ -47,10 +55,12 @@ class SearchRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_criteria(self) -> Self:
-        for singular, plural in ((self.author_id, self.author_ids), (self.institution_id, self.institution_ids), (self.country_code, self.country_codes)):
+        for singular, plural in ((self.author_id, self.author_ids), (self.cited_author_id, self.cited_author_ids), (self.institution_id, self.institution_ids), (self.country_code, self.country_codes)):
             if singular and plural:
                 raise ValueError("Envie um valor ou uma lista para cada filtro.")
-        if not self.model_dump(exclude_none=True):
+        if self.year_from and self.year_to and self.year_from > self.year_to:
+            raise ValueError("O ano inicial deve ser anterior ou igual ao ano final.")
+        if not self.model_dump(exclude_none=True, exclude={"network_type", "year_from", "year_to", "markov_time", "similarity_method"}):
             raise ValueError("Preencha pelo menos um critério de busca.")
         return self
 
@@ -69,6 +79,15 @@ class OpenAlexTopic(BaseModel):
     display_name: str | None = None
 
 
+class OpenAlexNamedEntity(BaseModel):
+    display_name: str | None = None
+
+
+class OpenAlexAuthorship(BaseModel):
+    author: OpenAlexNamedEntity | None = None
+    institutions: list[OpenAlexNamedEntity] = Field(default_factory=list)
+
+
 class OpenAlexWork(BaseModel):
     id: str = Field(pattern=r"^https://openalex\.org/W\d+$")
     title: str | None = None
@@ -77,6 +96,37 @@ class OpenAlexWork(BaseModel):
     cited_by_count: int = 0
     referenced_works: list[str] = Field(default_factory=list)
     primary_topic: OpenAlexTopic | None = None
+    abstract_inverted_index: dict[str, list[int]] | None = None
+    authorships: list[OpenAlexAuthorship] = Field(default_factory=list)
+
+
+class OpenAlexLocation(BaseModel):
+    landing_page_url: str | None = None
+
+
+class WorkDetails(BaseModel):
+    title: str | None = None
+    doi: str | None = None
+    abstract: str | None = None
+    landing_page_url: str | None = None
+
+
+async def get_work_details(work_id: str, api_key: str) -> WorkDetails:
+    async with openalex_client(api_key) as client:
+        response = await fetch_openalex(client, f"works/{work_id}", {"select": "id,title,doi,abstract_inverted_index,primary_location"})
+    if response.status_code == 404:
+        raise HTTPException(404, "Artigo não encontrado no OpenAlex.")
+    if response.status_code == 429:
+        raise HTTPException(429, "O OpenAlex limitou as consultas. Tente novamente mais tarde.")
+    check_openalex_response(response)
+    try:
+        data = response.json()
+        work = OpenAlexWork.model_validate(data)
+        location = OpenAlexLocation.model_validate(data["primary_location"]) if data.get("primary_location") else None
+    except (ValueError, TypeError) as error:
+        raise HTTPException(502, "O OpenAlex retornou dados incompatíveis para o artigo.") from error
+    return WorkDetails(title=work.title, doi=work.doi, abstract=abstract_text(work.abstract_inverted_index) or None,
+                       landing_page_url=location.landing_page_url if location else None)
 
 
 class OpenAlexMeta(BaseModel):
@@ -139,13 +189,20 @@ def parse_work_page(response: httpx.Response) -> OpenAlexResponse:
         raise HTTPException(502, "O OpenAlex retornou dados incompatíveis. Tente novamente.") from error
 
 
-async def iter_work_pages(search: SearchRequest, api_key: str) -> AsyncGenerator[OpenAlexResponse | OpenAlexWait, None]:
+async def iter_work_pages(
+    search: SearchRequest, api_key: str, *, start: str = "*", abstracts: bool = False,
+    cited_work_ids: list[str] | None = None, usage: OpenAlexUsage | None = None,
+) -> AsyncGenerator[OpenAlexResponse | OpenAlexWait, None]:
     """Percorre todos os cursores; PAGE_SIZE é o lote da API, não um limite total."""
-    cursor: str | None = "*"
+    if search.cited_author_id or search.cited_author_ids:
+        raise ValueError("A busca de citantes exige coletar os trabalhos do pesquisador antes de consultar as citações.")
+    cursor: str | None = start
     seen_cursors: set[str] = set()
-    usage = OpenAlexUsage()
+    if usage is None:
+        usage = OpenAlexUsage()
     retries = 0
     params: dict[str, str | int] = {"per_page": PAGE_SIZE, "select": SELECT_FIELDS}
+
     if search.query:
         params["search.title_and_abstract"] = search.query
     filters = []
@@ -158,6 +215,14 @@ async def iter_work_pages(search: SearchRequest, api_key: str) -> AsyncGenerator
         if values:
             unique_values = dict.fromkeys(value.removeprefix("https://openalex.org/") for value in values)
             filters.append(f"{key}:{'|'.join(unique_values)}")
+    if search.year_from:
+        filters.append(f"from_publication_date:{search.year_from}-01-01")
+    if search.year_to:
+        filters.append(f"to_publication_date:{search.year_to}-12-31")
+    if cited_work_ids is not None:
+        if not 1 <= len(cited_work_ids) <= 100 or any(not re.fullmatch(r"W[0-9]+", value) for value in cited_work_ids):
+            raise ValueError("Lote de trabalhos citados inválido.")
+        filters.append(f"cites:{'|'.join(cited_work_ids)}")
     if search.address:
         filters.append(f"raw_affiliation_strings.search:{search.address}")
     if filters:
@@ -231,13 +296,16 @@ def build_citation_network(response: OpenAlexResponse, search: SearchRequest) ->
             "title": work.title,
             "label": work.title or work.id.rsplit("/", 1)[-1],
             "doi": work.doi,
+            "abstract": abstract_text(work.abstract_inverted_index) or None,
             "publication_year": work.publication_year,
             "cited_by_count": work.cited_by_count,
+            "authors": "; ".join(dict.fromkeys(a.author.display_name for a in work.authorships if a.author and a.author.display_name)) or None,
+            "institutions": "; ".join(dict.fromkeys(i.display_name for a in work.authorships for i in a.institutions if i.display_name)) or None,
             "topic": work.primary_topic.display_name if work.primary_topic and work.primary_topic.display_name else "Sem tópico",
         })
         for work in ordered
     ]
-    search_metadata = search.model_dump(mode="json", exclude_none=True, exclude={"query"})
+    search_metadata = search.model_dump(mode="json", exclude_none=True, exclude={"query", "network_type", "markov_time", "similarity_method"})
     return NetworkData(
         directed=True,
         nodes=nodes,
@@ -245,7 +313,7 @@ def build_citation_network(response: OpenAlexResponse, search: SearchRequest) ->
         graph={
             "source": "OpenAlex",
             **({"query": search.query} if search.query is not None else {}),
-            "search_scope": "title_and_abstract" if search.query else "authorships",
+            "search_scope": "citing_author" if search.cited_author_id or search.cited_author_ids else "title_and_abstract" if search.query else "authorships",
             **({"search_filters": search_metadata} if search_metadata else {}),
             "relation": "citation",
             "total_results": response.meta.count,

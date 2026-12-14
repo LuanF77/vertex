@@ -37,7 +37,7 @@ export async function searchNetwork(criteria: SearchCriteria, onProgress: (progr
       return;
     }
     if (event.type !== 'progress' || !('stage' in event) || !('completed' in event) || !('total' in event)
-      || !['collecting', 'waiting', 'building', 'clustering', 'transferring'].includes(String(event.stage))) {
+      || !['collecting', 'collecting_author', 'collecting_citers', 'waiting', 'building', 'clustering', 'transferring'].includes(String(event.stage))) {
       throw new Error('Evento de geração inválido.');
     }
     const { completed, total } = event;
